@@ -1,0 +1,18 @@
+namespace sharedvein
+
+test "a star leaves out every variable that starts so" {
+    let ignored: Vec<str> = ["TOKEN", "HOST_*"]
+    assert is_ignored("TOKEN", ignored)
+    assert is_ignored("HOST_NAME", ignored)
+    assert !is_ignored("TOKENS", ignored)
+    assert !is_ignored("HOSTS", ignored)
+    assert !is_ignored("MY_HOST_NAME", ignored)
+}
+
+priv fn key_with(env: Vec<(str, str)>) -> str { key_of(["server"], "/a", env, ["HOST_*"]) }
+
+test "only variables that are kept change the key" {
+    let plain = key_with([("TOKEN", "1")])
+    assert key_with([("TOKEN", "1"), ("HOST_NAME", "x")]) == plain
+    assert key_with([("TOKEN", "2")]) != plain
+}

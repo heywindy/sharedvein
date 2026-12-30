@@ -167,7 +167,10 @@ def others_do_not_share():
     assert d.text("pid") == e.text("pid")
     f = Client(env={"SOME_CLIENT_SESSION_ID": "1"}).hello()
     assert f.text("pid") == a.text("pid")
-    for x in (a, b, c, d, e, f): x.close()
+    many = ("--ignore-env", "HOST_*")
+    g, h, i = (Client(options=many, env=v).hello() for v in ({"HOST_NAME": "1"}, {"HOST_NAME": "2", "HOST_TOKEN": "2"}, {"HOST_NAME": "1", "HOSTS": "3"}))
+    assert g.text("pid") == h.text("pid") != i.text("pid"), "only names that start with HOST_ are left out"
+    for x in (a, b, c, d, e, f, g, h, i): x.close()
 
 
 def churn():
