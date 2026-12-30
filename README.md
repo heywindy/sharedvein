@@ -2,10 +2,10 @@
 
 **One MCP server for all your sessions.** Eight open sessions hold eight copies of every MCP server. With sharedvein they share one.
 
-[![check](https://github.com/windyboy03/sharedvein/actions/workflows/check.yml/badge.svg)](https://github.com/windyboy03/sharedvein/actions/workflows/check.yml)
-[![release](https://img.shields.io/github/v/release/windyboy03/sharedvein?color=ec4647)](https://github.com/windyboy03/sharedvein/releases/latest)
+[![check](https://github.com/heywindy/sharedvein/actions/workflows/check.yml/badge.svg)](https://github.com/heywindy/sharedvein/actions/workflows/check.yml)
+[![release](https://img.shields.io/github/v/release/heywindy/sharedvein?color=ec4647)](https://github.com/heywindy/sharedvein/releases/latest)
 [![written in Blood](https://img.shields.io/badge/written_in-Blood-ec4647)](https://blood-lang.org)
-[![license](https://img.shields.io/github/license/windyboy03/sharedvein?color=666666)](LICENSE)
+[![license](https://img.shields.io/github/license/heywindy/sharedvein?color=666666)](LICENSE)
 
 [Install](#install) · [Use](#use) · [What may be shared](#what-may-be-shared) · [Results](#results) · [How it works](#how-it-works)
 
@@ -22,13 +22,13 @@ For a Mac with Apple silicon and macOS 15 or later. On Linux (x86-64, Ubuntu 24.
 
 ```sh
 mkdir -p ~/.local/bin && cd ~/.local/bin
-curl -fL -o sharedvein.new https://github.com/windyboy03/sharedvein/releases/latest/download/sharedvein-macos-arm64
+curl -fL -o sharedvein.new https://github.com/heywindy/sharedvein/releases/latest/download/sharedvein-macos-arm64
 chmod +x sharedvein.new && mv -f sharedvein.new sharedvein
 ```
 
 The same lines update it, also while sessions are open. Do not write over the file in place: macOS then kills every new start of it.
 
-Each [release](https://github.com/windyboy03/sharedvein/releases) has a `SHA256SUMS.txt`, or [build it yourself](#build).
+Each [release](https://github.com/heywindy/sharedvein/releases) has a `SHA256SUMS.txt`, or [build it yourself](#build).
 
 ## Use
 

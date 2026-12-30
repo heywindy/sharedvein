@@ -1,6 +1,6 @@
 # Security
 
-Please report a vulnerability privately, with [Report a vulnerability](https://github.com/windyboy03/sharedvein/security/advisories/new), not in a public issue. Say which version you use, what an attacker needs, and how to reproduce it. Fixes go into the latest version only.
+Please report a vulnerability privately, with [Report a vulnerability](https://github.com/heywindy/sharedvein/security/advisories/new), not in a public issue. Say which version you use, what an attacker needs, and how to reproduce it. Fixes go into the latest version only.
 
 What sharedvein protects, and what it does not:
 
