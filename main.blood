@@ -1,0 +1,93 @@
+namespace sharedvein
+
+pub const VERSION: str = "0.1.0"
+
+const HELP: str = """
+sharedvein: one MCP server for all your sessions
+
+  sharedvein [OPTIONS] -- COMMAND [ARGS...]   use it in place of COMMAND in an MCP config
+  sharedvein status                           the servers that run now
+
+  --any-folder        also share between sessions in different folders
+  --ignore-env NAME   also share between sessions where NAME differs; may be given more than once
+  --linger SECONDS    keep the server this long after its last session (60)
+
+Sessions share a server when command, folder and environment are the same.
+Do not share servers that keep state for one session, such as a browser.
+"""
+
+priv fn status(dir: str) -> u8 needs { std.sys.Host } {
+    let n: u64 = 0
+    for f in std.sys.Fs.list(dir) ?? [] {
+        if !f.name.ends_with(".info") { continue }
+        let text = std.sys.Fs.read_text("$dir/${f.name}") ?? ""
+        let parts = text.trim().split(" ")
+        if parts.len() < 3 { continue }
+        let alive = try { std.sys.Process.kill(std.num.parse_u64(parts[0])?, 0)?; true } catch { _ => false }
+        if !alive { continue }
+        say("broker ${parts[0]}  server ${parts[1]}  ${parts[2]}")
+        n += 1
+    }
+    if n == 0 { say("nothing is shared now") }
+    0
+}
+
+priv fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("$text\n") ?? () }
+
+priv fn complain(text: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("sharedvein: $text")
+    2
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys } {
+        let args = std.os.args()
+        if args.len() >= 5 && args[0] == "--broker" {
+            let command: Vec<str> = []
+            for i in 4..args.len() { command.push(args[i].clone()) }
+            let plan = Plan { dir: args[1].clone(), key: args[2].clone(), linger_ns: std.num.parse_u64(args[3]) ?? 0, command }
+            return try { serve(plan)?; 0 } catch {
+                std.sys.IoError { kind, path } => complain("${kind.message()}: $path"),
+                std.os.Errno { code } => complain("cannot start ${args[4]}: error $code"),
+            }
+        }
+        let dir = home()
+        if args.len() == 1 && args[0] == "status" { return status(dir) }
+        if args.len() == 1 && args[0] == "--version" { say("sharedvein $VERSION"); return 0 }
+        let ignored = per_session()
+        let any_folder = false
+        let linger: u64 = 60
+        let i: u64 = 0
+        while i < args.len() && args[i] != "--" {
+            if args[i] == "--any-folder" { any_folder = true }
+            else if args[i] == "--ignore-env" && i + 1 < args.len() { i += 1; ignored.push(args[i].clone()) }
+            else if args[i] == "--linger" && i + 1 < args.len() {
+                i += 1
+                linger = try { std.num.parse_u64(args[i])? } catch { _ => return complain("--linger takes seconds") }
+                if linger > 86400 { return complain("--linger takes at most 86400 seconds") }
+            } else {
+                std.sys.Stdio.eprintln(HELP)
+                return if args[i] == "--help" { 0 } else { 2 }
+            }
+            i += 1
+        }
+        let command: Vec<str> = []
+        for j in (i + 1)..std.num.max(args.len(), i + 1) { command.push(args[j].clone()) }
+        if command.len() == 0 {
+            std.sys.Stdio.eprintln(HELP)
+            return 2
+        }
+        try {
+            if !std.sys.Fs.exists(dir)? {
+                std.sys.Fs.make_dir_all(std.path.parent(dir) ?? "/")?
+                std.sys.Fs.create_dir_mode(dir, 448) catch { std.sys.IoError { kind: .Exists, path: _ } => (), _ => ? }
+            }
+            let folder = if any_folder { "" } else { std.sys.Fs.resolve(".")? }
+            let key = key_of(command, folder, std.sys.Env.vars(), ignored)
+            carry(Plan { dir: dir.clone(), key, linger_ns: linger * 1000000000, command })?
+        } catch {
+            std.sys.IoError { kind, path } => complain("${kind.message()}: $path (see $dir)"),
+            std.os.Errno { code } => complain("error $code"),
+        }
+    }
+}

@@ -1,0 +1,34 @@
+/// Which sessions may share: those with the same command, folder and environment.
+namespace sharedvein
+
+/// Variables that differ in every session and that no server should depend on.
+pub fn per_session() -> Vec<str> {
+    ["_", "SHLVL", "PWD", "OLDPWD", "COLUMNS", "LINES", "TERM_SESSION_ID", "ITERM_SESSION_ID", "TMUX", "TMUX_PANE", "WINDOWID"]
+}
+
+/// Clients name their own variables, but they end alike.
+priv fn differs_by_session(name: str) -> bool {
+    name.ends_with("_SESSION_ID") || name.ends_with("_SSE_PORT") || name.ends_with("_ENTRYPOINT")
+}
+
+/// A name for the server these make. Each part has its length in front, so parts cannot run into each other.
+pub fn key_of(command: Vec<str>, folder: str, env: Vec<(str, str)>, ignored: Vec<str>) -> str {
+    let kept: Vec<str> = []
+    for e in env { if !ignored.contains(e.0) && !differs_by_session(e.0) { kept.push("${e.0}=${e.1}") } }
+    kept.sort()
+    let b = std.bytes.Bytes.new()
+    let add = "${command.len()};"
+    b.push_str(add)
+    for c in command { b.push_str("${c.len()}:$c") }
+    b.push_str("${folder.len()}:$folder")
+    for k in kept { b.push_str("${k.len()}:$k") }
+    let hash = std.hash.blake3(b.view_of())
+    let hex = std.bytes.Bytes.new()
+    for i in 0..16 { hex.push_hex(hash[i].to_u64(), 2, .Lower) }
+    hex.to_str() ?? ""
+}
+
+pub fn home() -> str needs { std.sys.Env } {
+    let base = std.sys.Env.var_non_empty("XDG_CACHE_HOME") ?? "${std.sys.Env.var("HOME") ?? "/tmp"}/.cache"
+    std.sys.Env.var_non_empty("SHAREDVEIN_HOME") ?? "$base/sharedvein"
+}

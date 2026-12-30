@@ -1,0 +1,78 @@
+namespace sharedvein
+
+fn show(out: Vec<Out>) -> str {
+    let s = ""
+    for o in out {
+        match o {
+            .ToServer { line } => s.push("S ${line.to_str() ?? ""}\n"),
+            .ToClient { client, line } => s.push("$client ${line.to_str() ?? ""}\n"),
+            .ToAll { line } => s.push("* ${line.to_str() ?? ""}\n"),
+        }
+    }
+    s
+}
+fn up(mut r: Router, client: u64, line: str) -> str { let out: Vec<Out> = []; r.from_client(client, line, mut out); show(out) }
+fn down(mut r: Router, line: str) -> str { let out: Vec<Out> = []; r.from_server(line, mut out); show(out) }
+
+test "two clients with the same id get their own answers" {
+    let r = Router.new()
+    assert up(mut r, 1, "{\"id\":7,\"method\":\"a\"}") == "S {\"id\":1,\"method\":\"a\"}\n"
+    assert up(mut r, 2, "{\"id\":7,\"method\":\"b\"}") == "S {\"id\":2,\"method\":\"b\"}\n"
+    assert down(mut r, "{\"id\":2,\"result\":\"B\"}") == "2 {\"id\":7,\"result\":\"B\"}\n"
+    assert down(mut r, "{\"id\":1,\"result\":\"A\"}") == "1 {\"id\":7,\"result\":\"A\"}\n"
+    assert down(mut r, "{\"id\":1,\"result\":\"again\"}") == ""
+}
+
+test "the server is greeted once" {
+    let r = Router.new()
+    assert up(mut r, 1, "{\"id\":0,\"method\":\"initialize\",\"params\":{\"capabilities\":{\"roots\":{}}}}") == "S {\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}\n"
+    assert up(mut r, 2, "{\"id\":\"x\",\"method\":\"initialize\",\"params\":{}}") == ""
+    assert down(mut r, "{\"id\":1,\"result\":{\"v\":1}}") == "1 {\"id\":0,\"result\":{\"v\":1}}\n2 {\"id\":\"x\",\"result\":{\"v\":1}}\n"
+    assert up(mut r, 3, "{\"id\":5,\"method\":\"initialize\",\"params\":{}}") == "3 {\"id\":5,\"result\":{\"v\":1}}\n"
+    assert up(mut r, 1, "{\"method\":\"notifications/initialized\"}") == "S {\"method\":\"notifications/initialized\"}\n"
+    assert up(mut r, 2, "{\"method\":\"notifications/initialized\"}") == ""
+}
+
+test "a failed greeting is tried again" {
+    let r = Router.new()
+    let _ = up(mut r, 1, "{\"id\":0,\"method\":\"initialize\",\"params\":{}}")
+    let _ = down(mut r, "{\"id\":1,\"error\":{\"code\":1}}")
+    assert up(mut r, 2, "{\"id\":0,\"method\":\"initialize\",\"params\":{}}") == "S {\"id\":2,\"method\":\"initialize\",\"params\":{}}\n"
+}
+
+test "progress and cancel find their session" {
+    let r = Router.new()
+    let _ = up(mut r, 1, "{\"id\":1,\"method\":\"a\",\"params\":{\"_meta\":{\"progressToken\":\"p\"}}}")
+    let _ = up(mut r, 2, "{\"id\":1,\"method\":\"a\",\"params\":{\"_meta\":{\"progressToken\":\"p\"}}}")
+    assert down(mut r, "{\"method\":\"notifications/progress\",\"params\":{\"progressToken\":2,\"progress\":1}}") == "2 {\"method\":\"notifications/progress\",\"params\":{\"progressToken\":\"p\",\"progress\":1}}\n"
+    assert up(mut r, 2, "{\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":1}}") == "S {\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":2}}\n"
+    assert up(mut r, 3, "{\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":1}}") == ""
+}
+
+test "a client that leaves is cancelled and gets nothing" {
+    let r = Router.new()
+    let _ = up(mut r, 1, "{\"id\":1,\"method\":\"a\"}")
+    let out: Vec<Out> = []
+    r.gone(1, mut out)
+    assert show(out).contains("\"requestId\":1")
+    assert down(mut r, "{\"id\":1,\"result\":1}") == ""
+}
+
+test "the server cannot ask, and news goes to all" {
+    let r = Router.new()
+    assert down(mut r, "{\"id\":\"s\",\"method\":\"ping\"}") == "S {\"jsonrpc\":\"2.0\",\"id\":\"s\",\"result\":{}}\n"
+    assert down(mut r, "{\"id\":3,\"method\":\"roots/list\"}").contains("-32601")
+    assert down(mut r, "{\"method\":\"notifications/tools/list_changed\"}").starts_with("* ")
+    assert down(mut r, "log line") == ""
+}
+
+test "the key keeps different sessions apart" {
+    let none: Vec<str> = []
+    let a = key_of(["x", "y"], "/p", [("A", "1"), ("B", "2")], none)
+    assert a.len() == 32
+    assert a == key_of(["x", "y"], "/p", [("B", "2"), ("A", "1")], none)
+    assert a != key_of(["xy"], "/p", [("A", "1"), ("B", "2")], none)
+    assert a != key_of(["x", "y"], "/q", [("A", "1"), ("B", "2")], none)
+    assert a != key_of(["x", "y"], "/p", [("A", "9"), ("B", "2")], none)
+    assert a == key_of(["x", "y"], "/p", [("A", "1"), ("B", "2"), ("SHLVL", "3")], per_session())
+}

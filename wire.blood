@@ -1,0 +1,100 @@
+/// The JSON-RPC part, with no I/O: find a few fields in one line, and swap their bytes.
+/// Lines are never decoded and encoded again, so everything else in them passes unchanged.
+namespace sharedvein
+
+/// Bytes `from..to` of a line. `from == to` means the field is not there.
+@derive(Copy, Eq, Show)
+pub struct Cut { from: u64 = 0, to: u64 = 0 }
+
+pub fn Cut.found(c: Cut) -> bool { c.to > c.from }
+
+/// The fields of one message that decide where it goes.
+pub struct Head {
+    pub method: str,
+    pub id: Cut,
+    /// `params._meta.progressToken`
+    pub token: Cut,
+    /// `params.progressToken`, in a progress notification
+    pub progress: Cut,
+    /// `params.requestId`, in a cancelled notification
+    pub cancels: Cut,
+    /// `params.capabilities`, in an initialize request
+    pub capabilities: Cut,
+}
+
+priv fn cut_of(line: [u8], c: std.json.Cursor) -> Cut fails { std.json.Bad } {
+    let raw = c.raw()?
+    let at = c.offset()
+    while at < line.len && (line[at] == ' ' || line[at] == '\t' || line[at] == '\r' || line[at] == '\n') { at += 1 }
+    Cut { from: at, to: at + raw.len }
+}
+
+priv fn cut_in(line: [u8], c: std.json.Cursor, key: str) -> Cut fails { std.json.Bad } {
+    match c.get_field(key)? {
+        .Some(v) => cut_of(line, v)?,
+        .None => Cut {},
+    }
+}
+
+/// Fails when `line` is not one JSON object.
+pub fn read_head(line: [u8]) -> Head fails { std.json.Bad } {
+    let root = std.json.Cursor.new(line)
+    let _ = root.raw()?
+    let head = Head {
+        method: root.opt_str("method")? ?? "",
+        id: cut_in(line, root, "id")?,
+        token: Cut {},
+        progress: Cut {},
+        cancels: Cut {},
+        capabilities: Cut {},
+    }
+    if root.get_field("params")? is .Some(params) {
+        if params.kind()? is .Object {
+            head.progress = cut_in(line, params, "progressToken")?
+            head.cancels = cut_in(line, params, "requestId")?
+            head.capabilities = cut_in(line, params, "capabilities")?
+            if params.get_field("_meta")? is .Some(meta) {
+                if meta.kind()? is .Object { head.token = cut_in(line, meta, "progressToken")? }
+            }
+        }
+    }
+    head
+}
+
+/// The text of a cut.
+pub fn text_of(line: [u8], c: Cut) -> str {
+    std.bytes.to_str(line[c.from..c.to]) ?? ""
+}
+
+/// `line` with the bytes of `a` replaced by `x`, and those of `b` by `y`. Cuts that were not found stay out of it.
+pub fn swap(line: [u8], a: Cut, x: str, b: Cut, y: str) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(line.len + x.len() + y.len())
+    let a_first = !b.found() || (a.found() && a.from < b.from)
+    let first = if a_first { a } else { b }
+    let second = if a_first { b } else { a }
+    let at: u64 = 0
+    if first.found() {
+        out.push_bytes(line[0..first.from])
+        out.push_str(if a_first { x } else { y })
+        at = first.to
+    }
+    if second.found() {
+        out.push_bytes(line[at..second.from])
+        out.push_str(if a_first { y } else { x })
+        at = second.to
+    }
+    out.push_bytes(line[at..line.len])
+    out
+}
+
+/// A cut that holds a plain unsigned number, as the ids we give out do.
+pub fn number_of(line: [u8], c: Cut) -> Option<u64> {
+    if !c.found() || c.to - c.from > 18 { return .None }
+    let n: u64 = 0
+    for i in c.from..c.to {
+        let b = line[i]
+        if b < '0' || b > '9' { return .None }
+        n = n * 10 + (b - '0').to_u64()
+    }
+    .Some(n)
+}

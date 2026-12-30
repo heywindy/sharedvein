@@ -1,0 +1,44 @@
+namespace sharedvein
+
+test "ids of any shape are found and swapped" {
+    for id in ["1", "\"a\\\"b\"", "-7", "9007199254740993"] {
+        let line = "{ \"jsonrpc\":\"2.0\", \"id\" : $id ,\"method\":\"tools/call\",\"params\":{\"arguments\":{\"id\":5}}}"
+        let h = read_head(line)?
+        assert h.method == "tools/call"
+        assert text_of(line, h.id) == id
+        let up = swap(line, h.id, "42", h.token, "").to_str()?
+        assert up == "{ \"jsonrpc\":\"2.0\", \"id\" : 42 ,\"method\":\"tools/call\",\"params\":{\"arguments\":{\"id\":5}}}"
+        let h2 = read_head(up)?
+        assert number_of(up, h2.id) == Option.Some(42u64)
+        assert swap(up, h2.id, id, h2.token, "").to_str()? == line
+    }
+}
+
+test "id and token are swapped in either order" {
+    let a = "{\"id\":1,\"params\":{\"_meta\":{\"progressToken\":\"t\"}},\"method\":\"m\"}"
+    let h = read_head(a)?
+    assert swap(a, h.id, "77", h.token, "88").to_str()? == "{\"id\":77,\"params\":{\"_meta\":{\"progressToken\":88}},\"method\":\"m\"}"
+    let b = "{\"params\":{\"_meta\":{\"progressToken\":\"t\"}},\"method\":\"m\",\"id\":1}"
+    let g = read_head(b)?
+    assert swap(b, g.id, "77", g.token, "88").to_str()? == "{\"params\":{\"_meta\":{\"progressToken\":88}},\"method\":\"m\",\"id\":77}"
+}
+
+test "text that only looks like a field is left alone" {
+    let line = "{\"method\":\"x\",\"params\":{\"s\":\"\\\"id\\\":9 é 漢\",\"id\":3},\"id\":\"q\"}"
+    let h = read_head(line)?
+    assert text_of(line, h.id) == "\"q\""
+    assert !h.token.found()
+}
+
+test "broken lines fail" {
+    for bad in ["", "{", "{\"id\":}", "nope"] {
+        let ok = try { let _ = read_head(bad)?; true } catch { _ => false }
+        assert !ok
+    }
+}
+
+test "only plain numbers are ours" {
+    for t in ["\"5\"", "-5", "5.0", "null"] {
+        assert number_of(t, Cut { from: 0, to: t.len() }) is .None
+    }
+}

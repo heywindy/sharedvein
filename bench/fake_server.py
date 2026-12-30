@@ -1,0 +1,50 @@
+"""A small MCP server for the end-to-end tests. Each tool shows one thing that sharing could break."""
+import json, os, sys, threading, time
+
+lock = threading.Lock()
+cancelled = []
+
+
+def send(m):
+    with lock:
+        sys.stdout.write(json.dumps(m) + "\n")
+        sys.stdout.flush()
+
+
+def call(i, p):
+    name, a = p["name"], p.get("arguments", {})
+    token = p.get("_meta", {}).get("progressToken")
+    if name == "echo":
+        text = a["text"]
+    elif name == "slow":
+        for n in range(3):
+            time.sleep(0.05)
+            if token is not None:
+                send({"jsonrpc": "2.0", "method": "notifications/progress", "params": {"progressToken": token, "progress": n}})
+        text = a["text"]
+    elif name == "pid":
+        text = str(os.getpid())
+    elif name == "cancelled":
+        text = json.dumps(cancelled)
+    elif name == "hang":
+        return
+    elif name == "changed":
+        send({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+        text = "ok"
+    elif name == "die":
+        os._exit(3)
+    send({"jsonrpc": "2.0", "id": i, "result": {"content": [{"type": "text", "text": text}]}})
+
+
+for line in sys.stdin:
+    m = json.loads(line)
+    k = m.get("method")
+    if k == "initialize":
+        time.sleep(0.1)
+        send({"jsonrpc": "2.0", "id": m["id"], "result": {"protocolVersion": m["params"]["protocolVersion"], "capabilities": {"tools": {}}, "serverInfo": {"name": "fake", "version": "1"}}})
+    elif k == "notifications/cancelled":
+        cancelled.append(m["params"]["requestId"])
+    elif k == "tools/call":
+        threading.Thread(target=call, args=(m["id"], m["params"]), daemon=True).start()
+    elif k == "ping":
+        send({"jsonrpc": "2.0", "id": m["id"], "result": {}})

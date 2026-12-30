@@ -1,0 +1,75 @@
+/// What a session starts in place of the server: it finds the broker, or starts one, and carries bytes.
+namespace sharedvein
+
+priv fn connect(path: str) -> Option<std.os.Fd> needs { std.sys.Unix } {
+    try { .Some(std.sys.Unix.connect(path)?) } catch { _ => .None }
+}
+
+/// A connection to the one broker for `plan`.
+priv fn reach(plan: Plan) -> std.os.Fd needs { std.sys.Host } fails { std.sys.IoError } {
+    let path = socket_of(plan.dir, plan.key)
+    let lock = std.sys.Fs.lock_path("${plan.dir}/${plan.key}.lock")?
+    defer lock.release()
+    if connect(path) is .Some(fd) { return fd }
+    let cmd = std.sys.command(std.sys.Process.self_path()?)
+    for a in ["--broker", plan.dir.clone(), plan.key.clone(), "${plan.linger_ns}"] { std.sys.arg(mut cmd, a) }
+    for a in plan.command { std.sys.arg(mut cmd, a) }
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions {
+        stdin: .Null,
+        stdout: .Null,
+        stderr: .File { path: "${plan.dir}/${plan.key}.log", append: false },
+        own_group: false,
+        reset_sigpipe: true,
+        detached: true,
+    })?
+    let tries: u64 = 0
+    while tries < 5000 {
+        if connect(path) is .Some(fd) {
+            match child.detach() {
+                .Ok(_) => (),
+                .Err(e) => { let std.sys.IoDetachError { child: back, .. } = move e; back.abort() },
+            }
+            return fd
+        }
+        if (child.try_wait() ?? .None) is .Some(_) { break }
+        std.sys.Clock.sleep(std.time.millis(2))
+        tries += 1
+    }
+    child.abort()
+    fail std.sys.io(.NotFound, plan.command[0])
+}
+
+/// Returns 0 when the session ended first, and 1 when the server did.
+pub fn carry(plan: Plan) -> u8 needs { std.sys.Host, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    std.sys.Process.ignore_sigpipe()
+    let sock = reach(plan)?
+    defer std.sys.Net.close_quiet(move sock)
+    let input = std.os.from_raw(0)
+    defer std.sys.Net.close_quiet(move input)
+    let poll = std.sys.Poll.open()?
+    std.sys.Poll.register_fd(mut poll, sock.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+    std.sys.Poll.register(mut poll, 0, std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))?
+    let events: Vec<std.sys.PollEvent> = []
+    let buf = std.bytes.Bytes.with_capacity(65536)
+    let asked_to_end = false
+    loop {
+        let _ = std.sys.Poll.wait(mut poll, mut events, .None)?
+        let ended = false
+        for e in events {
+            buf.clear()
+            if e.token.raw == 1 {
+                let n = std.sys.Net.recv_upto(sock, mut buf, 65536) ?? 0
+                if n == 0 { ended = true } else { std.os.write_raw_all(1, buf.view_of())? }
+            } else if !asked_to_end {
+                let n = buf.read_from_borrowed_fd_upto(input.borrow(), 65536)?
+                if n == 0 {
+                    asked_to_end = true
+                    std.sys.Poll.deregister(mut poll, 0) ?? ()
+                    buf.push_str("\n$GOODBYE\n")
+                }
+                std.sys.Net.send(sock, buf.view_of()) catch { _ => { ended = true } }
+            }
+        }
+        if ended { return if asked_to_end { 0 } else { 1 } }
+    }
+}

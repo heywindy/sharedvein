@@ -1,0 +1,7 @@
+Package {
+    name: "sharedvein"
+    version: "0.1.0"
+    entry: "sharedvein.main"
+    toolchain: "0.0.27"
+    ffi: Ffi {}
+}

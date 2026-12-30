@@ -1,0 +1,6 @@
+build/
+.blood/
+*.log
+__pycache__/
+bench/node_modules/
+bench/.venv/
