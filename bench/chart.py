@@ -1,4 +1,4 @@
-"""Draws docs/memory-light.svg and docs/memory-dark.svg from a result of bench.py: python3 bench/chart.py bench/results/m2pro.json"""
+"""Draws docs/memory-light.svg and docs/memory-dark.svg from a result of bench.py: python3 bench/chart.py bench/results/m5.json"""
 import json, statistics as st, sys
 
 rows = json.load(open(sys.argv[1]))

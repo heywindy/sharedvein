@@ -9,7 +9,7 @@
 
 [Install](#install) · [Use](#use) · [What may be shared](#what-may-be-shared) · [Results](#results) · [How it works](#how-it-works)
 
-<img src="docs/film.gif" width="800" alt="Sessions open one after another. With one server for each session, 16 sessions take 831 MB. With sharedvein they share one server and take 80 MB.">
+<img src="docs/film.gif" width="800" alt="Sessions open one after another. With one server for each session, 16 sessions take 882 MB. With sharedvein they share one server and take 80 MB.">
 
 It is one binary of about 750 KB. The client and the server need no change, and nothing leaves your computer.
 
@@ -69,31 +69,40 @@ Some requests change the server for everyone: when one session sets the log leve
 
 When a server crashes, the sessions that share it all lose it. Each gets the last lines the server wrote on stderr, and the next session starts a new server.
 
+## When something is wrong
+
+- **macOS says that sharedvein "quit unexpectedly",** or it ends with code 137 and "Code Signature Invalid": the file was written over in place while it ran. Run the [install lines](#install) again; they put a new file there.
+- **The server does not start:** the session gets the last lines the server wrote on stderr, and the path of the log. Most programs show this in their MCP log.
+- **Nothing is shared:** `sharedvein status` names what differs.
+
 ## Results
 
-Two official MCP servers on an M2 Pro with 32 GB, median of 3 rounds. Memory is the physical footprint of every process involved, sharedvein's own included.
+Two official MCP servers on an M5 with 16 GB and macOS 27, median of 5 rounds. Memory is the physical footprint of every process involved, sharedvein's own included.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/memory-dark.svg">
-  <img src="docs/memory-light.svg" width="700" alt="Memory of one MCP server. One session: 47 MB alone, 52 MB shared. Four: 202 and 60 MB. Eight: 417 and 68 MB. Sixteen: 831 and 80 MB.">
+  <img src="docs/memory-light.svg" width="700" alt="Memory of one MCP server. One session: 54 MB alone, 57 MB shared. Four: 217 and 63 MB. Eight: 439 and 69 MB. Sixteen: 882 and 80 MB.">
 </picture>
 
 | Sessions | everything: native | shared | filesystem: native | shared |
 |---:|---:|---:|---:|---:|
-| 1 | 47.5 MB | 52.3 MB | 55.3 MB | 55.7 MB |
-| 4 | 201.8 MB | 59.8 MB | 226.3 MB | 64.9 MB |
-| 8 | 417.0 MB | 68.0 MB | 449.9 MB | 71.7 MB |
-| 16 | 830.5 MB | 79.9 MB | 899.4 MB | 84.2 MB |
+| 1 | 54.4 MB | 57.4 MB | 57.5 MB | 60.4 MB |
+| 4 | 217.3 MB | 63.0 MB | 230.7 MB | 66.0 MB |
+| 8 | 439.2 MB | 69.0 MB | 465.8 MB | 71.9 MB |
+| 16 | 881.6 MB | 80.0 MB | 932.6 MB | 90.3 MB |
 
 | server-everything | native | shared |
 |---|---:|---:|
-| One more session is ready after | 119-126 ms | 4-5 ms |
-| 16 sessions started together are ready after | 364 ms | 137 ms |
-| A call, one session busy, median | 62-67 µs | 88-102 µs |
-| A call, 16 sessions busy at once, median | 539 µs | 331 µs |
-| A call, 16 sessions busy at once, p99 | 10.5 ms | 1.4 ms |
+| One more session is ready after | 83-91 ms | 4 ms |
+| 16 sessions started together are ready after | 322 ms | 97 ms |
+| A call, one session busy, median | 41-44 µs | 66-68 µs |
+| A call, 4 sessions busy at once, median | 77 µs | 87 µs |
+| A call, 16 sessions busy at once, median | 307 µs | 238 µs |
+| A call, 16 sessions busy at once, p99 | 1.8 ms | 0.9 ms |
 
-**What it costs:** about 1.4 MB for each session, a few MB more than native when there is only one session, and about 20-40 µs on each call. A server that computes for a long time on one thread makes the other sessions wait; these two servers do not, so the table does not show it.
+**What it costs:** 3 MB when there is only one session, about 1.4 MB for each session after that, and about 25 µs on each call. With up to 4 busy sessions a call is slower than native, with 16 it is faster. A server that computes for a long time on one thread makes the other sessions wait; these two servers do not, so the table does not show it.
+
+The computer was in normal use: other programs were open and the load was 1.5 to 3.5. [Every round](bench/results/m5.json) is in the repository, and so is [an older run on an M2 Pro](bench/results/m2pro.json) with version 0.1.0: 831 MB became 80 MB.
 
 These are small servers. The more memory a server needs, the more sharing saves.
 
