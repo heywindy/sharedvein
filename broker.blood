@@ -202,20 +202,21 @@ priv fn tell(plan: Plan, server: i32, sessions: u64) needs { std.sys.Host } fail
     std.sys.Fs.write_atomic("${plan.dir}/${plan.key}.info", "${std.sys.Process.pid()} $server $sessions\n")?
 }
 
+/// Waits up to two seconds for the server, and with `all` for every process it started. By the clock: short sleeps last longer on a busy computer.
+priv fn ends_soon(pid: i32, all: bool) -> bool needs { std.sys.Clock, std.sys.ProcSys } {
+    let since = std.sys.Clock.now()
+    while !exited(pid) || (all && std.sys.ProcSys.kill(-pid, 0) == 0) {
+        if std.sys.Clock.now() - since >= 2000000000 { return false }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    true
+}
+
 /// Ends the server and all it started: closing its stdin was the hint, then it is told, then it is killed.
-priv fn end(pid: i32) needs { std.sys.Host, std.sys.ProcSys } {
-    let tries: u64 = 0
-    while !exited(pid) && tries < 200 {
-        std.sys.Clock.sleep(std.time.millis(10))
-        tries += 1
-    }
+priv fn end(pid: i32) needs { std.sys.Clock, std.sys.ProcSys } {
+    let _ = ends_soon(pid, false)
     let _ = std.sys.ProcSys.kill(-pid, 15)
-    tries = 0
-    while (!exited(pid) || std.sys.ProcSys.kill(-pid, 0) == 0) && tries < 200 {
-        std.sys.Clock.sleep(std.time.millis(10))
-        tries += 1
-    }
-    if tries == 200 { let _ = std.sys.ProcSys.kill(-pid, 9) }
+    if !ends_soon(pid, true) { let _ = std.sys.ProcSys.kill(-pid, 9) }
 }
 
 /// Runs until the server ends, or until nobody has used it for `linger_ns`.
