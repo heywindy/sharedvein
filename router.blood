@@ -2,7 +2,19 @@
 namespace sharedvein
 
 /// One request on its way: the client that waits, and the id and progress token it chose.
-priv struct Asked { client: u64, id: str, token: str, opens: bool }
+priv struct Asked { client: u64, id: str, token: str, kind: Kind }
+
+@derive(Copy, Eq)
+priv enum Kind { Plain, Initialize, Discover, Listen }
+
+priv fn kind_of(method: str) -> Kind {
+    match method {
+        "initialize" => .Initialize,
+        "server/discover" => .Discover,
+        "subscriptions/listen" => .Listen,
+        _ => .Plain,
+    }
+}
 
 /// Where one line goes.
 pub enum Out {
@@ -18,6 +30,9 @@ priv enum Greeting { Unasked, Asked, Known { answer: str } }
 
 const NOT_A_MESSAGE: str = "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"sharedvein: not one JSON-RPC object\"}}"
 const NOTHING: str = "\"result\":{}"
+/// `initialize` puts the whole server into the older protocol, so one server cannot speak both.
+const OLDER: str = "\"error\":{\"code\":-32601,\"message\":\"sharedvein: this server is in use with initialize\"}"
+const NEWER: str = "\"error\":{\"code\":-32600,\"message\":\"sharedvein: other sessions use this server with a newer MCP version. Give this program a variable of its own in the MCP configuration, then it gets its own server\"}"
 const CANNOT_ASK: str = "\"error\":{\"code\":-32601,\"message\":\"sharedvein: a shared server cannot ask its clients\"}"
 
 /// The server is started and greeted once. Later clients get the greeting it gave the first one.
@@ -27,17 +42,19 @@ pub struct Router {
     priv greeting: Greeting,
     priv waiting: Vec<Waiting>,
     priv ready: bool = false,
+    /// The server answered `server/discover`, so it speaks the protocol that has no `initialize`.
+    priv modern: bool = false,
 }
 
 pub fn Router.new() -> Router {
     Router { asked: Map.new(), greeting: .Unasked, waiting: [] }
 }
 
-/// Requests of `client` that have no answer yet.
+/// Requests of `client` that will still get an answer. A subscription stays open until someone ends it, so it does not count.
 pub fn Router.open_requests(r: Router, client: u64) -> u64 {
     let n: u64 = 0
     for w in r.waiting { if w.client == client { n += 1 } }
-    for a in r.asked.values_view() { if a.client == client { n += 1 } }
+    for a in r.asked.values_view() { if a.client == client && a.kind != .Listen { n += 1 } }
     n
 }
 
@@ -51,6 +68,12 @@ priv fn bytes_of(text: str) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.with_capacity(text.len())
     b.push_str(text)
     b
+}
+
+priv fn answer_to(id: str, answer: str) -> std.bytes.Bytes { bytes_of("{\"jsonrpc\":\"2.0\",\"id\":$id,$answer}") }
+
+priv fn has_result(line: [u8]) -> bool {
+    try { std.json.Cursor.new(line).get_field("result")? is .Some(_) } catch { std.json.Bad { .. } => false }
 }
 
 priv fn greet(greeting: str, id: str) -> std.bytes.Bytes {
@@ -71,8 +94,16 @@ pub fn Router.from_client(mut r: Router, client: u64, line: [u8], mut out: Vec<O
         // An answer to a question of the server's. We answer those ourselves, so there is none to pass on.
         if head.method == "" { return }
         let id = text_of(line, head.id)
-        let opens = head.method == "initialize"
-        if opens {
+        let kind = kind_of(head.method)
+        if kind == .Discover && !(r.greeting is .Unasked) {
+            out.push(.ToClient { client, line: answer_to(id, OLDER) })
+            return
+        }
+        if kind == .Initialize {
+            if r.modern {
+                out.push(.ToClient { client, line: answer_to(id, NEWER) })
+                return
+            }
             match r.greeting {
                 .Known { answer } => {
                     out.push(.ToClient { client, line: greet(answer, id) })
@@ -88,9 +119,9 @@ pub fn Router.from_client(mut r: Router, client: u64, line: [u8], mut out: Vec<O
         let n = r.next
         r.next += 1
         let token = if head.token.found() { text_of(line, head.token) } else { "" }
-        r.asked.insert(n, Asked { client, id, token, opens })
+        r.asked.insert(n, Asked { client, id, token, kind })
         // The server must not ask one session for what another one offered: it is told that there is nothing to ask for.
-        let up = if opens { swap(line, head.id, "$n", head.capabilities, "{}") } else { swap(line, head.id, "$n", head.token, "$n") }
+        let up = if kind == .Initialize { swap(line, head.id, "$n", head.capabilities, "{}") } else { swap(line, head.id, "$n", head.token, "$n") }
         out.push(.ToServer { line: up })
         return
     }
@@ -103,9 +134,13 @@ pub fn Router.from_client(mut r: Router, client: u64, line: [u8], mut out: Vec<O
         let wanted = if head.cancels.found() { text_of(line, head.cancels) } else { return }
         let hit: Option<u64> = .None
         for n in r.asked.keys_view() {
-            if r.asked.get_view(n) is .Some(a) { if a.client == client && a.id == wanted { hit = .Some(n) } }
+            if r.asked.get_view(n) is .Some(a) { if a.client == client && a.id == wanted && a.kind != .Initialize { hit = .Some(n) } }
         }
-        if hit is .Some(n) { out.push(.ToServer { line: swap(line, head.cancels, "$n", Cut {}, "") }) }
+        if hit is .Some(n) {
+            // The server does not answer what was cancelled, so nobody waits for it any more.
+            let _ = r.asked.remove(n)
+            out.push(.ToServer { line: swap(line, head.cancels, "$n", Cut {}, "") })
+        }
         return
     }
     out.push(.ToServer { line: copy_of(line) })
@@ -117,20 +152,21 @@ pub fn Router.from_server(mut r: Router, line: [u8], mut out: Vec<Out>) {
     if head.method == "" {
         let n = if number_of(line, head.id) is .Some(n) { n } else { return }
         let a = if r.asked.remove(n) is .Some(a) { a } else { return }
-        out.push(.ToClient { client: a.client, line: swap(line, head.id, a.id, Cut {}, "") })
-        if a.opens {
+        let subscription = if a.kind == .Listen { ended_subscription(line) } else { Cut {} }
+        out.push(.ToClient { client: a.client, line: swap(line, head.id, a.id, subscription, a.id) })
+        if a.kind == .Discover && has_result(line) { r.modern = true }
+        if a.kind == .Initialize {
             let text = std.bytes.to_str(line) ?? ""
             for w in r.waiting { out.push(.ToClient { client: w.client, line: greet(text, w.id) }) }
             r.waiting.clear()
-            let good = try { std.json.Cursor.new(line).get_field("result")? is .Some(_) } catch { std.json.Bad { .. } => false }
-            r.greeting = if good { .Known { answer: text } } else { .Unasked }
+            r.greeting = if has_result(line) { .Known { answer: text } } else { .Unasked }
         }
         return
     }
     if head.id.found() {
         let id = text_of(line, head.id)
         let answer = if head.method == "ping" { NOTHING } else { CANNOT_ASK }
-        out.push(.ToServer { line: bytes_of("{\"jsonrpc\":\"2.0\",\"id\":$id,$answer}") })
+        out.push(.ToServer { line: answer_to(id, answer) })
         return
     }
     if head.method == "notifications/progress" {
@@ -138,6 +174,19 @@ pub fn Router.from_server(mut r: Router, line: [u8], mut out: Vec<Out>) {
         if r.asked.get_view(n) is .Some(a) {
             if a.token != "" { out.push(.ToClient { client: a.client, line: swap(line, head.progress, a.token, Cut {}, "") }) }
         }
+        return
+    }
+    // What belongs to a subscription goes to the session that opened it, under the id it chose.
+    let of = if head.method == "notifications/cancelled" { head.cancels } else { head.subscription }
+    if of.found() {
+        let n = if number_of(line, of) is .Some(n) { n } else { return }
+        let ends = head.method == "notifications/cancelled"
+        if r.asked.get_view(n) is .Some(a) {
+            if a.kind != .Listen { return }
+            let other = if ends { head.subscription } else { Cut {} }
+            out.push(.ToClient { client: a.client, line: swap(line, of, a.id, other, a.id) })
+        } else { return }
+        if ends { let _ = r.asked.remove(n) }
         return
     }
     out.push(.ToAll { line: copy_of(line) })
@@ -148,7 +197,7 @@ pub fn Router.drop_client(mut r: Router, client: u64, mut out: Vec<Out>) {
     r.waiting.retain { w => w.client != client }
     let left: Vec<u64> = []
     for n in r.asked.keys_view() {
-        if r.asked.get_view(n) is .Some(a) { if a.client == client && !a.opens { left.push(n) } }
+        if r.asked.get_view(n) is .Some(a) { if a.client == client && a.kind != .Initialize { left.push(n) } }
     }
     for n in left {
         let _ = r.asked.remove(n)

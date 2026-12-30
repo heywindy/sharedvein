@@ -20,7 +20,12 @@ pub struct Head {
     pub cancels: Cut,
     /// `params.capabilities`, in an initialize request
     pub capabilities: Cut,
+    /// `params._meta[SUBSCRIPTION]`, in what a server sends for a subscription
+    pub subscription: Cut,
 }
+
+/// Holds the id of the `subscriptions/listen` request that a message belongs to.
+const SUBSCRIPTION: str = "io.modelcontextprotocol/subscriptionId"
 
 priv fn cut_of(line: [u8], c: std.json.Cursor) -> Cut fails { std.json.Bad } {
     let raw = c.raw()?
@@ -47,6 +52,7 @@ priv fn read_head(line: [u8]) -> Head fails { std.json.Bad } {
         progress: Cut {},
         cancels: Cut {},
         capabilities: Cut {},
+        subscription: Cut {},
     }
     if root.get_field("params")? is .Some(params) {
         if params.kind()? is .Object {
@@ -54,11 +60,24 @@ priv fn read_head(line: [u8]) -> Head fails { std.json.Bad } {
             head.cancels = cut_in(line, params, "requestId")?
             head.capabilities = cut_in(line, params, "capabilities")?
             if params.get_field("_meta")? is .Some(meta) {
-                if meta.kind()? is .Object { head.token = cut_in(line, meta, "progressToken")? }
+                if meta.kind()? is .Object {
+                    head.token = cut_in(line, meta, "progressToken")?
+                    head.subscription = cut_in(line, meta, SUBSCRIPTION)?
+                }
             }
         }
     }
     head
+}
+
+/// `result._meta[SUBSCRIPTION]`, in the answer that ends a subscription.
+priv fn ended_subscription(line: [u8]) -> Cut {
+    try {
+        let result = if std.json.Cursor.new(line).get_field("result")? is .Some(v) { v } else { return Cut {} }
+        if !(result.kind()? is .Object) { return Cut {} }
+        let meta = if result.get_field("_meta")? is .Some(v) { v } else { return Cut {} }
+        if meta.kind()? is .Object { cut_in(line, meta, SUBSCRIPTION)? } else { Cut {} }
+    } catch { std.json.Bad { .. } => Cut {} }
 }
 
 /// The text of a cut.

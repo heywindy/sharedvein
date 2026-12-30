@@ -49,6 +49,43 @@ test "progress and cancel find their session" {
     assert up(mut r, 3, "{\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":1}}") == ""
 }
 
+test "a subscription belongs to the session that opened it" {
+    let r = Router.new()
+    let listen = "{\"id\":\"listen:0\",\"method\":\"subscriptions/listen\",\"params\":{\"notifications\":{\"toolsListChanged\":true}}}"
+    let _ = up(mut r, 1, listen)
+    assert up(mut r, 2, listen).starts_with("S {\"id\":2,")
+    for method in ["subscriptions/acknowledged", "tools/list_changed"] {
+        assert down(mut r, "{\"method\":\"notifications/$method\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":2}}}") == "2 {\"method\":\"notifications/$method\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":\"listen:0\"}}}\n"
+    }
+    assert r.open_requests(1) == 0
+    // The server ends one with an answer, and one with a notification.
+    assert down(mut r, "{\"id\":2,\"result\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":2}}}") == "2 {\"id\":\"listen:0\",\"result\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":\"listen:0\"}}}\n"
+    assert down(mut r, "{\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":1}}") == "1 {\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":\"listen:0\"}}\n"
+    assert down(mut r, "{\"method\":\"notifications/tools/list_changed\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":1}}}") == ""
+}
+
+test "nobody waits for what was cancelled" {
+    let r = Router.new()
+    let _ = up(mut r, 1, "{\"id\":4,\"method\":\"a\"}")
+    assert r.open_requests(1) == 1
+    let _ = up(mut r, 1, "{\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":4}}")
+    assert r.open_requests(1) == 0
+    assert down(mut r, "{\"id\":1,\"result\":1}") == ""
+}
+
+test "one server speaks one protocol" {
+    let old = Router.new()
+    let _ = up(mut old, 1, "{\"id\":0,\"method\":\"server/discover\"}")
+    let _ = down(mut old, "{\"id\":1,\"error\":{\"code\":-32601}}")
+    assert up(mut old, 1, "{\"id\":1,\"method\":\"initialize\",\"params\":{}}").starts_with("S ")
+    assert up(mut old, 2, "{\"id\":0,\"method\":\"server/discover\"}").starts_with("2 {\"jsonrpc\":\"2.0\",\"id\":0,\"error\":{\"code\":-32601,")
+    let new = Router.new()
+    let _ = up(mut new, 1, "{\"id\":0,\"method\":\"server/discover\"}")
+    let _ = down(mut new, "{\"id\":1,\"result\":{}}")
+    assert up(mut new, 2, "{\"id\":0,\"method\":\"initialize\",\"params\":{}}").contains("newer MCP version")
+    assert up(mut new, 2, "{\"id\":0,\"method\":\"server/discover\"}").starts_with("S ")
+}
+
 test "a client that leaves is cancelled and gets nothing" {
     let r = Router.new()
     let _ = up(mut r, 1, "{\"id\":1,\"method\":\"a\"}")

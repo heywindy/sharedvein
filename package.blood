@@ -1,6 +1,6 @@
 Package {
     name: "sharedvein"
-    version: "0.1.2"
+    version: "0.1.3"
     entry: "sharedvein.main"
     toolchain: "0.0.27"
     caps: [.Fs, .Net, .Env, .Stdio, .Tty, .Clock, .Random, .Process]
