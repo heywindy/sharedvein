@@ -68,13 +68,13 @@ test "the server cannot ask, and news goes to all" {
 
 test "the key keeps different sessions apart" {
     let none: Vec<str> = []
-    let a = key_of(["x", "y"], "/p", [("A", "1"), ("B", "2")], none)
+    let a = key_of(["x", "y"], "/p", kept_of([("A", "1"), ("B", "2")], none))
     assert a.len() == 32
-    assert a == key_of(["x", "y"], "/p", [("B", "2"), ("A", "1")], none)
-    assert a != key_of(["xy"], "/p", [("A", "1"), ("B", "2")], none)
-    assert a != key_of(["x", "y"], "/q", [("A", "1"), ("B", "2")], none)
-    assert a != key_of(["x", "y"], "/p", [("A", "9"), ("B", "2")], none)
-    assert a == key_of(["x", "y"], "/p", [("A", "1"), ("B", "2"), ("SHLVL", "3")], per_session())
+    assert a == key_of(["x", "y"], "/p", kept_of([("B", "2"), ("A", "1")], none))
+    assert a != key_of(["xy"], "/p", kept_of([("A", "1"), ("B", "2")], none))
+    assert a != key_of(["x", "y"], "/q", kept_of([("A", "1"), ("B", "2")], none))
+    assert a != key_of(["x", "y"], "/p", kept_of([("A", "9"), ("B", "2")], none))
+    assert a == key_of(["x", "y"], "/p", kept_of([("A", "1"), ("B", "2"), ("SHLVL", "3")], per_session()))
 }
 
 @derive(Copy)

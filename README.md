@@ -21,10 +21,12 @@ It is one binary of about 750 KB. The client and the server need no change, and 
 For a Mac with Apple silicon and macOS 15 or later. On Linux (x86-64, Ubuntu 24.04 or as recent), use `sharedvein-linux-x86_64` in the address.
 
 ```sh
-mkdir -p ~/.local/bin
-curl -fL -o ~/.local/bin/sharedvein https://github.com/windyboy03/sharedvein/releases/latest/download/sharedvein-macos-arm64
-chmod +x ~/.local/bin/sharedvein
+mkdir -p ~/.local/bin && cd ~/.local/bin
+curl -fL -o sharedvein.new https://github.com/windyboy03/sharedvein/releases/latest/download/sharedvein-macos-arm64
+chmod +x sharedvein.new && mv -f sharedvein.new sharedvein
 ```
+
+The same lines update it, also while sessions are open. Do not write over the file in place: macOS then kills every new start of it.
 
 Each [release](https://github.com/windyboy03/sharedvein/releases) has a `SHA256SUMS.txt`, or [build it yourself](#build).
 
@@ -40,7 +42,11 @@ To go back, remove it again.
 
 ```console
 $ sharedvein status
-broker 70548  server 70551  node
+node /path/to/server.js
+  sessions 2, server 40125, broker 40112, in /work/shop
+node /path/to/server.js
+  sessions 1, server 40140, broker 40131, in /work/shop
+  not shared with server 1 of this list, because these differ: EDITOR_THEME
 ```
 
 | Option | |
@@ -51,15 +57,17 @@ broker 70548  server 70551  node
 
 ## What may be shared
 
-Sessions share a server only when command, folder and environment are the same, so two sessions with different API keys get two servers. Variables that differ in every session are left out: those of the terminal, and any that end in `_SESSION_ID`, `_SSE_PORT` or `_ENTRYPOINT`.
+Sessions share a server only when command, folder and environment are the same, so two sessions with different API keys get two servers. Variables that are known to differ in every session are left out, such as those of the terminal and any that end in `_SESSION_ID`.
 
-Some programs pass more of their own variables to every server: names, tokens, settings of the session. Then nothing is shared, and `sharedvein status` shows one broker for each session. If those variables start alike, leave them out together, for example `--ignore-env 'EDITOR_*'`. The server gets the values of the session that started it, so do this only when it does not use them.
+If sessions still do not share, `sharedvein status` names the variables that differ. Leave them out with `--ignore-env NAME`, or `--ignore-env 'EDITOR_*'` for all that start so. The server gets the values of the session that started it, so do this only for variables it does not use.
 
 **Do not share a server that keeps state for one session**, such as a browser, a debugger, or a "current project" that a tool selects. sharedvein cannot detect this.
 
 The server cannot ask a session for anything: sampling, elicitation and roots are turned off, because a shared server would not know whom to ask.
 
-When a server crashes, the sessions that share it all lose it. The next session starts a new one.
+Some requests change the server for everyone: when one session sets the log level or subscribes to a resource, the others see the effect.
+
+When a server crashes, the sessions that share it all lose it. Each gets the last lines the server wrote on stderr, and the next session starts a new server.
 
 ## Results
 
