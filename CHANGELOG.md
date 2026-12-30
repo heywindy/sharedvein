@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.1.3 (2026-12-30)
 
+- **Fixed: with a server that speaks the MCP version of 2026-07-28, a client could wait 27 seconds before it was connected.** The confirmation of a subscription came back with the wrong id, and went to every session. Now what belongs to a subscription goes only to the session that opened it, under the id it chose.
+- A session with an open subscription, or with a cancelled request, can leave at once.
+- A server that is in use with one MCP version is not switched to another by a second program. That program gets the reason.
 - When the broker cannot start, for example because the path of its socket is too long, the session gets the reason.
 
 ## 0.1.2 (2026-12-30)

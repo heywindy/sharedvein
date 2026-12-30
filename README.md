@@ -63,7 +63,9 @@ If sessions still do not share, `sharedvein status` names the variables that dif
 
 **Do not share a server that keeps state for one session**, such as a browser, a debugger, or a "current project" that a tool selects. sharedvein cannot detect this.
 
-The server cannot ask a session for anything: sampling, elicitation and roots are turned off, because a shared server would not know whom to ask.
+With MCP versions before 2026-07-28, the server cannot ask a session for anything: sampling, elicitation and roots are turned off, because a shared server would not know whom to ask. Since that version a question is part of an answer, so it reaches the right session.
+
+A server speaks either the older or the newer protocol, not both at once. If two programs in the same folder need different ones, the second is told so; give it a variable of its own in its MCP configuration.
 
 Some requests change the server for everyone: when one session sets the log level or subscribes to a resource, the others see the effect.
 
@@ -77,7 +79,7 @@ When a server crashes, the sessions that share it all lose it. Each gets the las
 
 ## Results
 
-Two official MCP servers on an M5 with 16 GB and macOS 27, median of 5 rounds. Memory is the physical footprint of every process involved, sharedvein's own included.
+Two official MCP servers on an M5 with 16 GB and macOS 27, median of 5 rounds, with version 0.1.2 and the MCP protocol of 2025-06-18. Memory is the physical footprint of every process involved, sharedvein's own included.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/memory-dark.svg">
@@ -100,7 +102,9 @@ Two official MCP servers on an M5 with 16 GB and macOS 27, median of 5 rounds. M
 | A call, 16 sessions busy at once, median | 307 µs | 238 µs |
 | A call, 16 sessions busy at once, p99 | 1.8 ms | 0.9 ms |
 
-**What it costs:** 3 MB when there is only one session, about 1.4 MB for each session after that, and about 25 µs on each call. With up to 4 busy sessions a call is slower than native, with 16 it is faster. A server that computes for a long time on one thread makes the other sessions wait; these two servers do not, so the table does not show it.
+**What it costs:** 3 MB when there is only one session, about 1.4 MB for each session after that, and about 25 µs on each call. With up to 4 busy sessions a call is slower than native, with 16 it is faster.
+
+**A slow tool can hold up the others.** While one session ran a tool that computes for 1 second, another session made a call. With a server that uses one thread, that call took 900 ms shared and 0.1 ms native. With a server that uses several threads it took 0.2 ms both ways. Do not share a server that has slow tools and one thread.
 
 The computer was in normal use: other programs were open and the load was 1.5 to 3.5. [Every round](bench/results/m5.json) is in the repository, and so is [an older run on an M2 Pro](bench/results/m2pro.json) with version 0.1.0: 831 MB became 80 MB.
 
@@ -108,7 +112,7 @@ These are small servers. The more memory a server needs, the more sharing saves.
 
 ## How it works
 
-Each session runs a small process that passes bytes to a Unix socket (mode 0600, in a folder with mode 0700). Behind it one single-threaded broker owns the server. It gives each request a new id and puts the old one back in the answer, without decoding the rest of the message. Progress goes to the session that asked, other notifications go to all, and the requests of a session that leaves are cancelled. `initialize` reaches the server once; later sessions get the saved answer.
+Each session runs a small process that passes bytes to a Unix socket (mode 0600, in a folder with mode 0700). Behind it one single-threaded broker owns the server. It gives each request a new id and puts the old one back in the answer, without decoding the rest of the message. Progress goes to the session that asked, other notifications go to all, and the requests of a session that leaves are cancelled. `initialize` reaches the server once; later sessions get the saved answer. In the protocol of 2026-07-28 there is no `initialize`, and what a server sends for a subscription goes to the session that opened it.
 
 ## Build
 

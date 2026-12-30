@@ -109,6 +109,30 @@ def news_goes_to_all():
     a.close(), b.close()
 
 
+def subscriptions_go_home():
+    """The protocol of 2026-07-28: no initialize, and every client may call its subscription the same."""
+    key = "io.modelcontextprotocol/subscriptionId"
+    cs = [Client(env={"FAKE_MODE": "modern"}) for _ in range(3)]
+    for c in cs:
+        assert c.wait(c.ask("server/discover"))["result"]["supportedVersions"] == ["2026-07-28"]
+        c.send({"jsonrpc": "2.0", "id": "listen:0", "method": "subscriptions/listen", "params": {"notifications": {"toolsListChanged": True}}})
+    def hears(c, method):
+        m = c.notes.get(timeout=2)
+        assert m["method"] == method and m["params"]["_meta"][key] == "listen:0", m
+    for c in cs: hears(c, "notifications/subscriptions/acknowledged")
+    assert len({c.text("pid") for c in cs}) == 1
+    cs[0].text("changed")
+    for c in cs: hears(c, "notifications/tools/list_changed")
+    cs[0].send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": "listen:0"}})
+    cs[1].text("changed")
+    for c in cs[1:]: hears(c, "notifications/tools/list_changed")
+    for c in cs: assert c.notes.empty()
+    s = time.time()
+    assert cs[1].close() == 0 and time.time() - s < 1, "an open subscription keeps a session that wants to leave"
+    assert len(json.loads(cs[2].text("cancelled"))) == 2
+    for c in (cs[0], cs[2]): c.close()
+
+
 def killed_client():
     a, b = Client().hello(), Client().hello()
     a.tool("hang")
@@ -227,7 +251,7 @@ def churn():
 
 failed = 0
 only = sys.argv[2:]
-for t in (together_one_server, answers_stay_apart, progress_goes_home, news_goes_to_all, killed_client, big_message, eof_waits_for_answer, server_dies, server_dies_slowly, idle_exit, others_do_not_share, failures_are_explained, stubborn_server, status_says_why, churn):
+for t in (together_one_server, answers_stay_apart, progress_goes_home, news_goes_to_all, subscriptions_go_home, killed_client, big_message, eof_waits_for_answer, server_dies, server_dies_slowly, idle_exit, others_do_not_share, failures_are_explained, stubborn_server, status_says_why, churn):
     if only and t.__name__ not in only: continue
     s = time.time()
     try:

@@ -10,6 +10,12 @@ if MODE == "stubborn":
 
 lock = threading.Lock()
 cancelled = []
+listening = []
+SUBSCRIPTION = "io.modelcontextprotocol/subscriptionId"
+
+
+def tell(listener, method, **params):
+    send({"jsonrpc": "2.0", "method": method, "params": {"_meta": {SUBSCRIPTION: listener}, **params}})
 
 
 def send(m):
@@ -36,7 +42,10 @@ def call(i, p):
     elif name == "hang":
         return
     elif name == "changed":
-        send({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+        if MODE == "modern":
+            for l in listening: tell(l, "notifications/tools/list_changed")
+        else:
+            send({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
         text = "ok"
     elif name == "hang_up":  # ends the conversation, but takes a second to exit
         os.close(1), os.close(0)
@@ -50,11 +59,17 @@ def call(i, p):
 for line in sys.stdin:
     m = json.loads(line)
     k = m.get("method")
-    if k == "initialize":
+    if k == "server/discover" and MODE == "modern":
+        send({"jsonrpc": "2.0", "id": m["id"], "result": {"resultType": "complete", "supportedVersions": ["2026-07-28"], "capabilities": {"tools": {"listChanged": True}}}})
+    elif k == "subscriptions/listen":
+        listening.append(m["id"])
+        tell(m["id"], "notifications/subscriptions/acknowledged", notifications=m["params"]["notifications"])
+    elif k == "initialize":
         time.sleep(0.1)
         send({"jsonrpc": "2.0", "id": m["id"], "result": {"protocolVersion": m["params"]["protocolVersion"], "capabilities": {"tools": {}}, "serverInfo": {"name": "fake", "version": "1"}}})
     elif k == "notifications/cancelled":
         cancelled.append(m["params"]["requestId"])
+        if cancelled[-1] in listening: listening.remove(cancelled[-1])
     elif k == "tools/call":
         threading.Thread(target=call, args=(m["id"], m["params"]), daemon=True).start()
     elif k == "ping":
