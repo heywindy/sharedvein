@@ -41,6 +41,15 @@ One word for one thing, in code, comments, messages and issues.
 - **Comments say why**, or what the signature cannot: a unit, an order, who closes it.
 - **Measure before you optimise,** and put losing numbers in the README too.
 
+## Branches and releases
+
+- `main` is the only branch that stays. It always passes the checks, and nobody pushes to it directly.
+- One short branch for one change, named after the change in a few words: `clearer-names`, `fix/late-client`, `docs/install`.
+- One pull request for one change. Its title is a plain sentence that says what is different afterwards, because it becomes the commit on `main`: "Keep a new session when the old server crashes".
+- Pull requests are squashed, and the branch is deleted. Both `check (macos)` and `check (linux)` must pass first.
+- A release is a tag `vX.Y.Z` on a commit of `main`, with the same version in `package.blood` and `main.blood`. A published tag never moves; a mistake gets a new version.
+- There is no `dev` branch and no release branch. We add one when an old version needs fixes while `main` moves on.
+
 ## Blood
 
 The language is pre-alpha and may break with any release. The version is pinned in `package.blood` and in the CI workflow; change both together, in a commit of their own. Its ownership checker still accepts some unsafe programs, so before a release also run the end-to-end tests with a build made with `--asan`.
