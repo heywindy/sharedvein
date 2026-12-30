@@ -108,7 +108,17 @@ Two official MCP servers on an M5 with 16 GB and macOS 27, median of 5 rounds, w
 
 The computer was in normal use: other programs were open and the load was 1.5 to 3.5. [Every round](bench/results/m5.json) is in the repository, and so is [an older run on an M2 Pro](bench/results/m2pro.json) with version 0.1.0: 831 MB became 80 MB.
 
-These are small servers. The more memory a server needs, the more sharing saves.
+### In daily use
+
+The two servers above are small, and a script plays the client. This is version 0.1.3 with a real client: 4 sessions of a coding agent, each with the same 5 MCP servers from a working setup, on the same computer.
+
+| | native | shared |
+|---|---:|---:|
+| Memory of all MCP processes | 1,732 MB | 489 MB |
+| MCP processes | 40 | 35 |
+| Servers among them, one per session or shared | 20 | 5 |
+
+All 5 servers connected in every session, one of them with the MCP version of 2026-07-28, and no process was left afterwards. It is one run on a busy computer, so read it as a rough size.
 
 ## How it works
 

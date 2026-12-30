@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The README has numbers from 4 real sessions with 5 servers in daily use.
+
 ## 0.1.3 (2026-12-30)
 
 - **Fixed: with a server that speaks the MCP version of 2026-07-28, a client could wait 27 seconds before it was connected.** The confirmation of a subscription came back with the wrong id, and went to every session. Now what belongs to a subscription goes only to the session that opened it, under the id it chose.
