@@ -53,7 +53,7 @@ test "a client that leaves is cancelled and gets nothing" {
     let r = Router.new()
     let _ = up(mut r, 1, "{\"id\":1,\"method\":\"a\"}")
     let out: Vec<Out> = []
-    r.gone(1, mut out)
+    r.drop_client(1, mut out)
     assert show(out).contains("\"requestId\":1")
     assert down(mut r, "{\"id\":1,\"result\":1}") == ""
 }
@@ -90,7 +90,7 @@ test "in any order, every answer reaches the client that asked, once" (seed: u64
         let what = t.pick(8)
         if what == 0 {
             let out: Vec<Out> = []
-            r.gone(client, mut out)
+            r.drop_client(client, mut out)
             let before = open.len()
             open.retain { f => f.client != client }
             assert out.len() == before - open.len()

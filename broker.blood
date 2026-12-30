@@ -9,8 +9,8 @@ const MOST: u64 = 268435456
 /// What a shim says when its session closed stdin but may still wait for answers.
 pub const GOODBYE: str = "{\"sharedvein\":\"eof\"}"
 
-/// One socket: bytes after its last whole line, and bytes it has not taken yet.
-priv struct Line {
+/// The server or a client, at its socket: bytes after its last whole line, and bytes it has not taken yet.
+priv struct Peer {
     token: u64,
     fd: i32,
     inbox: std.bytes.Bytes,
@@ -22,8 +22,8 @@ priv struct Line {
     dead: bool = false,
 }
 
-priv fn Line.new(token: u64, fd: i32) -> Line {
-    Line { token, fd, inbox: std.bytes.Bytes.new(), outbox: std.bytes.Bytes.new() }
+priv fn Peer.new(token: u64, fd: i32) -> Peer {
+    Peer { token, fd, inbox: std.bytes.Bytes.new(), outbox: std.bytes.Bytes.new() }
 }
 
 pub struct Plan {
@@ -36,71 +36,71 @@ pub struct Plan {
 priv fn socket_of(dir: str, key: str) -> str { "$dir/$key.sock" }
 
 /// Reads what is there. Level-triggered: the queue tells again when more is left.
-priv fn Line.fill(mut l: Line) needs { std.sys.Net } {
-    let f = std.os.from_raw(l.fd)
+priv fn Peer.fill(mut p: Peer) needs { std.sys.Net } {
+    let f = std.os.from_raw(p.fd)
     try {
-        let n = std.sys.Net.recv_upto(f, mut l.inbox, 262144)?
-        if n == 0 { l.dead = true }
+        let n = std.sys.Net.recv_upto(f, mut p.inbox, 262144)?
+        if n == 0 { p.dead = true }
     } catch {
         std.sys.IoError { kind, path: _ } => match kind {
             .WouldBlock => (),
-            .Other(code) => if code != std.os.EINTR { l.dead = true },
-            _ => { l.dead = true },
+            .Other(code) => if code != std.os.EINTR { p.dead = true },
+            _ => { p.dead = true },
         },
     }
     let _ = std.os.into_raw(move f)
-    if l.inbox.len() > MOST { l.dead = true }
+    if p.inbox.len() > MOST { p.dead = true }
 }
 
 /// Sends what the socket takes, and asks to be told when it takes more.
-priv fn Line.flush(mut l: Line, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
-    if l.dead { return }
-    let f = std.os.from_raw(l.fd)
+priv fn Peer.flush(mut p: Peer, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
+    if p.dead { return }
+    let f = std.os.from_raw(p.fd)
     let at: u64 = 0
     let full = false
-    while at < l.outbox.len() && !full && !l.dead {
-        try { at += std.sys.Net.send_from(f, l.outbox, at)? } catch {
+    while at < p.outbox.len() && !full && !p.dead {
+        try { at += std.sys.Net.send_from(f, p.outbox, at)? } catch {
             std.sys.IoError { kind, path: _ } => match kind {
                 .WouldBlock => { full = true },
-                .Other(code) => if code != std.os.EINTR { l.dead = true },
-                _ => { l.dead = true },
+                .Other(code) => if code != std.os.EINTR { p.dead = true },
+                _ => { p.dead = true },
             },
         }
     }
     let _ = std.os.into_raw(move f)
-    l.outbox.consume(at)
-    if l.outbox.len() > MOST { l.dead = true }
-    let more = l.outbox.len() > 0 && !l.dead
-    if more != l.writing {
-        l.writing = more
+    p.outbox.consume(at)
+    if p.outbox.len() > MOST { p.dead = true }
+    let more = p.outbox.len() > 0 && !p.dead
+    if more != p.writing {
+        p.writing = more
         let want = std.sys.Interest.of(.Readable)
         if more { want = want.with(.Writable) }
-        std.sys.Poll.modify(mut poll, l.fd, std.sys.Token { raw: l.token }, want) catch { std.sys.IoError { .. } => { l.dead = true } }
+        std.sys.Poll.modify(mut poll, p.fd, std.sys.Token { raw: p.token }, want) catch { std.sys.IoError { .. } => { p.dead = true } }
     }
 }
 
-priv fn Line.put(mut l: Line, bytes: std.bytes.Bytes) {
-    l.outbox.push_bytes(bytes.view_of())
-    l.outbox.push_byte('\n')
+priv fn Peer.put(mut p: Peer, bytes: std.bytes.Bytes) {
+    p.outbox.push_bytes(bytes.view_of())
+    p.outbox.push_byte('\n')
 }
 
 /// The next whole line of the inbox, without its end.
-priv fn Line.next(mut l: Line) -> Option<std.bytes.Bytes> {
-    let n = l.inbox.len()
-    let nl = std.bytes.find_byte(l.inbox.view_of(), l.seen, n, '\n')
+priv fn Peer.next(mut p: Peer) -> Option<std.bytes.Bytes> {
+    let n = p.inbox.len()
+    let nl = std.bytes.find_byte(p.inbox.view_of(), p.seen, n, '\n')
     if nl == n {
-        l.seen = n
+        p.seen = n
         return .None
     }
-    let end = if nl > 0 && l.inbox.view_of()[nl - 1] == '\r' { nl - 1 } else { nl }
+    let end = if nl > 0 && p.inbox.view_of()[nl - 1] == '\r' { nl - 1 } else { nl }
     let line = std.bytes.Bytes.with_capacity(end)
-    line.push_bytes(l.inbox.view_range(0, end))
-    l.inbox.consume(nl + 1)
-    l.seen = 0
+    line.push_bytes(p.inbox.view_range(0, end))
+    p.inbox.consume(nl + 1)
+    p.seen = 0
     .Some(line)
 }
 
-priv fn deliver(out: Vec<Out>, mut server: Line, mut clients: Vec<Line>) {
+priv fn deliver(out: Vec<Out>, mut server: Peer, mut clients: Vec<Peer>) {
     for o in out {
         match o {
             .ToServer { line } => server.put(line),
@@ -135,7 +135,7 @@ priv fn exited(pid: i32) -> bool needs { std.sys.ProcSys } {
     (std.sys.ProcSys.wait(pid, mut status, 1) ?? pid) != 0
 }
 
-priv fn accept_all(listener: i32, mut poll: std.sys.Poller, mut clients: Vec<Line>, mut next: u64) needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+priv fn accept_all(listener: i32, mut poll: std.sys.Poller, mut clients: Vec<Peer>, mut next: u64) needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock } {
     while true {
         let l = std.os.from_raw(listener)
         let got: Option<i32> = try {
@@ -158,7 +158,7 @@ priv fn accept_all(listener: i32, mut poll: std.sys.Poller, mut clients: Vec<Lin
         } catch { std.sys.IoError { .. } => false }
         if ok {
             let _ = std.os.into_raw(move f)
-            clients.push(Line.new(next, fd))
+            clients.push(Peer.new(next, fd))
             next += 1
         } else {
             std.sys.Net.close_quiet(move f)
@@ -206,8 +206,8 @@ priv fn serve(plan: Plan) needs { std.sys.Host, std.sys.ProcSys } fails { std.sy
     std.sys.Net.close_quiet(move std.os.from_raw(theirs_raw))
     std.sys.Fs.write_atomic("${plan.dir}/${plan.key}.info", "${std.sys.Process.pid()} $pid ${plan.command[0]}\n")?
 
-    let server = Line.new(SERVER, ours_raw)
-    let clients: Vec<Line> = []
+    let server = Peer.new(SERVER, ours_raw)
+    let clients: Vec<Peer> = []
     let router = Router.new()
     let next = FIRST_CLIENT
     let poll = std.sys.Poll.open()?
@@ -245,7 +245,7 @@ priv fn serve(plan: Plan) needs { std.sys.Host, std.sys.ProcSys } fails { std.sy
         for c in mut clients {
             if c.leaving && c.outbox.len() == 0 && router.open_requests(c.token) == 0 { c.dead = true }
             if c.dead {
-                router.gone(c.token, mut last)
+                router.drop_client(c.token, mut last)
                 std.sys.Poll.deregister(mut poll, c.fd) ?? ()
                 std.sys.Net.close_quiet(move std.os.from_raw(c.fd))
             }
