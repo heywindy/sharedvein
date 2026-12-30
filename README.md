@@ -49,12 +49,14 @@ broker 70548  server 70551  node
 | Option | |
 |---|---|
 | `--any-folder` | also share between sessions in different folders |
-| `--ignore-env NAME` | also share between sessions where this variable differs |
+| `--ignore-env NAME` | also share between sessions where this variable differs; `'NAME*'` means every variable that starts so |
 | `--linger SECONDS` | keep the server this long after its last session (60) |
 
 ## What may be shared
 
 Sessions share a server only when command, folder and environment are the same, so two sessions with different API keys get two servers. Variables that differ in every session are left out: those of the terminal, and any that end in `_SESSION_ID`, `_SSE_PORT` or `_ENTRYPOINT`.
+
+Some programs pass more of their own variables to every server: names, tokens, settings of the session. Then nothing is shared, and `sharedvein status` shows one broker for each session. If those variables start alike, leave them out together, for example `--ignore-env 'EDITOR_*'`. The server gets the values of the session that started it, so do this only when it does not use them.
 
 **Do not share a server that keeps state for one session**, such as a browser, a debugger, or a "current project" that a tool selects. sharedvein cannot detect this.
 

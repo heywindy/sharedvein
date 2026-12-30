@@ -11,10 +11,18 @@ priv fn differs_by_session(name: str) -> bool {
     name.ends_with("_SESSION_ID") || name.ends_with("_SSE_PORT") || name.ends_with("_ENTRYPOINT")
 }
 
+/// `ignored` holds names, or beginnings of names with a `*` after them.
+priv fn is_ignored(name: str, ignored: Vec<str>) -> bool {
+    for i in ignored {
+        if i == name || (i.ends_with("*") && name.starts_with(i[0..i.len() - 1])) { return true }
+    }
+    false
+}
+
 /// A name for the server these make. Each part has its length in front, so parts cannot run into each other.
 priv fn key_of(command: Vec<str>, folder: str, env: Vec<(str, str)>, ignored: Vec<str>) -> str {
     let kept: Vec<str> = []
-    for e in env { if !ignored.contains(e.0) && !differs_by_session(e.0) { kept.push("${e.0}=${e.1}") } }
+    for e in env { if !is_ignored(e.0, ignored) && !differs_by_session(e.0) { kept.push("${e.0}=${e.1}") } }
     kept.sort()
     let b = std.bytes.Bytes.new()
     let add = "${command.len()};"

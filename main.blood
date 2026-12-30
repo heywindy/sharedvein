@@ -9,7 +9,8 @@ sharedvein: one MCP server for all your sessions
   sharedvein status                           the servers that run now
 
   --any-folder        also share between sessions in different folders
-  --ignore-env NAME   also share between sessions where NAME differs; may be given more than once
+  --ignore-env NAME   also share between sessions where NAME differs; may be given more than once,
+                      and NAME* means every name that starts so
   --linger SECONDS    keep the server this long after its last session (60)
 
 Sessions share a server when command, folder and environment are the same.
