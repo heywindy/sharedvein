@@ -76,3 +76,40 @@ test "the key keeps different sessions apart" {
     assert a != key_of(["x", "y"], "/p", [("A", "9"), ("B", "2")], none)
     assert a == key_of(["x", "y"], "/p", [("A", "1"), ("B", "2"), ("SHLVL", "3")], per_session())
 }
+
+@derive(Copy)
+priv struct Flight { n: u64, client: u64, id: u64 }
+
+test "in any order, every answer reaches the client that asked, once" (seed: u64, mut t: std.Tape) {
+    let r = Router.new()
+    let open: Vec<Flight> = []
+    let used: Vec<u64> = Vec.filled(5, 0)
+    let n: u64 = 0
+    for _ in 0u64..80 {
+        let client = 1 + t.pick(4)
+        let what = t.pick(8)
+        if what == 0 {
+            let out: Vec<Out> = []
+            r.gone(client, mut out)
+            let before = open.len()
+            open.retain { f => f.client != client }
+            assert out.len() == before - open.len()
+        } else if what < 5 || open.len() == 0 {
+            n += 1
+            // Clients count for themselves, so their ids are often the same.
+            used[client] += 1
+            let id = used[client]
+            assert up(mut r, client, "{\"id\":$id,\"method\":\"m\"}") == "S {\"id\":$n,\"method\":\"m\"}\n"
+            open.push(Flight { n, client, id })
+        } else {
+            let f = open.swap_remove(t.pick(open.len()))?
+            assert down(mut r, "{\"id\":${f.n},\"result\":${f.n}}") == "${f.client} {\"id\":${f.id},\"result\":${f.n}}\n"
+            assert down(mut r, "{\"id\":${f.n},\"result\":0}") == ""
+        }
+    }
+    for c in 1u64..5 {
+        let want: u64 = 0
+        for f in open { if f.client == c { want += 1 } }
+        assert r.open_requests(c) == want
+    }
+}

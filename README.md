@@ -59,13 +59,11 @@ Each session runs a small process that passes bytes to a Unix socket (mode 0600,
 
 ## Build
 
-Needs Blood 0.0.27. Tested on macOS on Apple silicon only.
+Needs Blood 0.0.27. CI tests it on macOS (Apple silicon) and Linux (x86-64); the numbers above are from macOS.
 
 ```sh
-blood test
-blood build sharedvein.main --release -o build/sharedvein
-python3 bench/e2e.py build/sharedvein
+tools/check.sh
 (cd bench && npm ci --ignore-scripts) && python3 bench/bench.py build/sharedvein
 ```
 
-MIT
+To change the code, read [CONTRIBUTING.md](CONTRIBUTING.md). MIT licensed.

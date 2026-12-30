@@ -1,0 +1,31 @@
+# Working on sharedvein
+
+`tools/check.sh` runs everything that must pass: check, unit tests, lint without findings, a release build and the end-to-end tests.
+
+## Where things go
+
+| File | Job | May it do I/O? |
+|---|---|---|
+| `wire.blood` | find and replace fields in one JSON-RPC line | no |
+| `router.blood` | decide where each line goes | no |
+| `place.blood` | decide which sessions share a server | reads the environment, in `home` only |
+| `broker.blood` | own the server and all sockets | yes |
+| `shim.blood` | carry bytes for one session | yes |
+| `main.blood` | read arguments, print, choose exit codes | yes |
+
+A new rule about messages belongs in `router.blood`, where a test can show it with a few lines of text. The compiler enforces the split: a function without `needs` cannot reach a socket or a file.
+
+## Rules
+
+- **Name every failure.** Write `catch { std.json.Bad { .. } => ... }`, never `catch { _ => ... }`. A new kind of failure must then be handled before the code compiles.
+- **One value for one state.** Use an enum, not several flags that can contradict each other. `Greeting` in `router.blood` is the example.
+- **Hide what other files do not need** with `priv`.
+- **Never block in the broker.** It is one thread for all sessions.
+- **On a non-blocking socket use `Net.send_from`, not `Net.send`.** `send` does not say how much went out before it failed.
+- **Text from a client or a server is untrusted.** It may fail to parse, but it must not crash the broker, because every session would lose its server. The tests with a `seed` check this with random damage; run more with `blood test -k damaged --seeds 0:20000`.
+- **Comments say why**, or what the signature cannot: a unit, an order, who closes it.
+- **Measure before you optimise,** and put losing numbers in the README too.
+
+## Blood
+
+The language is pre-alpha and may break with any release. The version is pinned in `package.blood` and in the CI workflow; change both together, in a commit of their own. Its ownership checker still accepts some unsafe programs, so before a release also run the end-to-end tests with a build made with `--asan`.

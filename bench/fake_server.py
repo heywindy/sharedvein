@@ -31,6 +31,10 @@ def call(i, p):
     elif name == "changed":
         send({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
         text = "ok"
+    elif name == "hang_up":  # ends the conversation, but takes a second to exit
+        os.close(1), os.close(0)
+        time.sleep(1)
+        os._exit(3)
     elif name == "die":
         os._exit(3)
     send({"jsonrpc": "2.0", "id": i, "result": {"content": [{"type": "text", "text": text}]}})

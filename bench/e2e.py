@@ -134,14 +134,19 @@ def eof_waits_for_answer():
     assert a.wait(i)["result"]["content"][0]["text"] == "late"
 
 
-def server_dies():
+def server_dies(how="die"):
     a, b = Client().hello(), Client().hello()
     old = a.text("pid")
-    a.tool("die")
+    a.tool(how)
     assert a.p.wait(10) == 1 and b.p.wait(10) == 1
     c = Client().hello()
     assert c.text("pid") != old
     c.close()
+
+
+def server_dies_slowly():
+    """A session that starts while the old server is still on its way out gets a new one."""
+    server_dies("hang_up")
 
 
 def idle_exit():
@@ -190,7 +195,7 @@ def churn():
 
 failed = 0
 only = sys.argv[2:]
-for t in (together_one_server, answers_stay_apart, progress_goes_home, news_goes_to_all, killed_client, big_message, eof_waits_for_answer, server_dies, idle_exit, others_do_not_share, churn):
+for t in (together_one_server, answers_stay_apart, progress_goes_home, news_goes_to_all, killed_client, big_message, eof_waits_for_answer, server_dies, server_dies_slowly, idle_exit, others_do_not_share, churn):
     if only and t.__name__ not in only: continue
     s = time.time()
     try:
