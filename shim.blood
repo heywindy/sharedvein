@@ -5,8 +5,11 @@ priv fn connect(path: str) -> Option<std.os.Fd> needs { std.sys.Unix } {
     try { .Some(std.sys.Unix.connect(path)?) } catch { std.sys.IoError { .. } => .None }
 }
 
+/// The broker did not start. The session has been told why.
+pub struct NoBroker {}
+
 /// A connection to the one broker for `plan`.
-priv fn reach(plan: Plan) -> std.os.Fd needs { std.sys.Host } fails { std.sys.IoError } {
+priv fn reach(plan: Plan) -> std.os.Fd needs { std.sys.Host } fails { std.sys.IoError, NoBroker } {
     let path = socket_of(plan.dir, plan.key)
     let lock = std.sys.Fs.lock_path(lock_of(plan))?
     defer lock.release()
@@ -38,7 +41,8 @@ priv fn reach(plan: Plan) -> std.os.Fd needs { std.sys.Host } fails { std.sys.Io
     }
     child.abort()
     forget(plan)
-    fail std.sys.io(.NotFound, plan.command[0])
+    explain(plan)
+    fail NoBroker {}
 }
 
 /// Tells the session why its server is gone, with the end of the log.
@@ -53,7 +57,7 @@ priv fn explain(plan: Plan) needs { std.sys.Fs, std.sys.Stdio } {
 }
 
 /// Returns 0 when the session ended first, and 1 when the server did.
-priv fn carry(plan: Plan) -> u8 needs { std.sys.Host, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+priv fn carry(plan: Plan) -> u8 needs { std.sys.Host, std.os.Libc } fails { std.sys.IoError, std.os.Errno, NoBroker } {
     std.sys.Process.ignore_sigpipe()
     let sock = reach(plan)?
     defer std.sys.Net.close_quiet(move sock)

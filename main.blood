@@ -108,6 +108,7 @@ pub fn main() -> u8 {
         } catch {
             std.sys.IoError { kind, path } => complain("${kind.message()}: $path (see $dir)"),
             std.os.Errno { code } => complain("error $code"),
+            NoBroker {} => 1,
         }
     }
 }

@@ -174,8 +174,8 @@ def others_do_not_share():
 
 
 def failures_are_explained():
-    for command, words in (((sys.executable, FAKE), "no key was given"), (("/no/such/server",), "/no/such/server")):
-        e = dict(os.environ, SHAREDVEIN_HOME=HOME, FAKE_MODE="broken")
+    for command, words, home in (((sys.executable, FAKE), "no key was given", HOME), (("/no/such/server",), "/no/such/server", HOME), ((sys.executable, FAKE), "File name too long", f"{HOME}/.lock-{'x' * 110}")):
+        e = dict(os.environ, SHAREDVEIN_HOME=home, FAKE_MODE="broken")
         pipe, held = os.pipe()  # an open stdin, as a waiting session has
         p = subprocess.run([BIN, "--", *command], stdin=pipe, capture_output=True, text=True, env=e, timeout=15)
         os.close(pipe), os.close(held)
