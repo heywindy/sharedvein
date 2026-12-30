@@ -9,10 +9,7 @@
 
 [Install](#install) · [Use](#use) · [What may be shared](#what-may-be-shared) · [Results](#results) · [How it works](#how-it-works)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/memory-dark.svg">
-  <img src="docs/memory-light.svg" width="700" alt="Memory of one MCP server. One session: 47 MB alone, 52 MB shared. Four: 202 and 60 MB. Eight: 417 and 68 MB. Sixteen: 831 and 80 MB.">
-</picture>
+<img src="docs/film.gif" width="800" alt="Sessions open one after another. With one server for each session, 16 sessions take 831 MB. With sharedvein they share one server and take 80 MB.">
 
 It is one binary of about 750 KB. The client and the server need no change, and nothing leaves your computer.
 
@@ -21,7 +18,7 @@ It is one binary of about 750 KB. The client and the server need no change, and 
 
 ## Install
 
-For a Mac with Apple silicon and macOS 15 or later:
+For a Mac with Apple silicon and macOS 15 or later. On Linux (x86-64, Ubuntu 24.04 or as recent), use `sharedvein-linux-x86_64` in the address.
 
 ```sh
 mkdir -p ~/.local/bin
@@ -29,7 +26,7 @@ curl -fL -o ~/.local/bin/sharedvein https://github.com/windyboy03/sharedvein/rel
 chmod +x ~/.local/bin/sharedvein
 ```
 
-Each [release](https://github.com/windyboy03/sharedvein/releases) has a `SHA256SUMS.txt`. On Linux, [build it](#build).
+Each [release](https://github.com/windyboy03/sharedvein/releases) has a `SHA256SUMS.txt`, or [build it yourself](#build).
 
 ## Use
 
@@ -66,6 +63,11 @@ When a server crashes, the sessions that share it all lose it. The next session 
 
 Two official MCP servers on an M2 Pro with 32 GB, median of 3 rounds. Memory is the physical footprint of every process involved, sharedvein's own included.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/memory-dark.svg">
+  <img src="docs/memory-light.svg" width="700" alt="Memory of one MCP server. One session: 47 MB alone, 52 MB shared. Four: 202 and 60 MB. Eight: 417 and 68 MB. Sixteen: 831 and 80 MB.">
+</picture>
+
 | Sessions | everything: native | shared | filesystem: native | shared |
 |---:|---:|---:|---:|---:|
 | 1 | 47.5 MB | 52.3 MB | 55.3 MB | 55.7 MB |
@@ -98,4 +100,4 @@ tools/check.sh
 (cd bench && npm ci --ignore-scripts) && python3 bench/bench.py build/sharedvein
 ```
 
-To change the code, read [CONTRIBUTING.md](CONTRIBUTING.md). MIT licensed.
+To change the code, read [CONTRIBUTING.md](CONTRIBUTING.md). What changed between versions is in [CHANGELOG.md](CHANGELOG.md). MIT licensed.
