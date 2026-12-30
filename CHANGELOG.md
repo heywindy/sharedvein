@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- When the broker cannot start, for example because the path of its socket is too long, the session gets the reason.
+
 ## 0.1.2 (2026-12-30)
 
 - `--ignore-env 'NAME*'` leaves out every variable that starts so. Some programs give each session many variables of its own, and then nothing was shared.
