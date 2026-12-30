@@ -1,0 +1,37 @@
+namespace sharedvein
+
+test "a star leaves out every variable that starts so" {
+    let ignored: Vec<str> = ["TOKEN", "HOST_*"]
+    assert is_ignored("TOKEN", ignored)
+    assert is_ignored("HOST_NAME", ignored)
+    assert !is_ignored("TOKENS", ignored)
+    assert !is_ignored("HOSTS", ignored)
+    assert !is_ignored("MY_HOST_NAME", ignored)
+}
+
+priv fn key_with(env: Vec<(str, str)>) -> str { key_of(["server"], "/a", kept_of(env, ["HOST_*"])) }
+
+test "only variables that are kept change the key" {
+    let plain = key_with([("TOKEN", "1")])
+    assert key_with([("TOKEN", "1"), ("HOST_NAME", "x")]) == plain
+    assert key_with([("TOKEN", "2")]) != plain
+}
+
+test "what a client sets for one session does not change the key, but a key of a server does" {
+    let plain = key_with([])
+    assert key_with([("X_CODE_MESSAGING_TOKEN", "1"), ("X_LAUNCHED_BY_SESSION_IDS", "2")]) == plain
+    assert key_with([("PHONE_MESSAGING_TOKEN", "1")]) != plain
+    assert key_with([("X_PROJECT_DIR", "1")]) != plain
+}
+
+test "a command is shown without its secrets" {
+    let command: Vec<str> = ["node", "s.js", "--api-key", "abc", "--token=abc", "API_KEY=abc", "https://me:abc@host", "Authorization: Bearer abc", "--root", "/a"]
+    assert shown(command) == "node s.js --api-key *** --token=*** API_KEY=*** *** *** --root /a"
+}
+
+test "the names of variables that keep two servers apart" {
+    let a = reasons_of(["s"], "/a", kept_of([("A", "1"), ("B", "1"), ("C", "1")], []))
+    let b = reasons_of(["s"], "/a", kept_of([("A", "1"), ("B", "2"), ("D", "1")], []))
+    assert std.text.join(differences(a.split("\n"), b.split("\n")), " ") == "B C D"
+    assert !a.contains("=")
+}

@@ -6,26 +6,95 @@ priv fn per_session() -> Vec<str> {
     ["_", "SHLVL", "PWD", "OLDPWD", "COLUMNS", "LINES", "TERM_SESSION_ID", "ITERM_SESSION_ID", "TMUX", "TMUX_PANE", "WINDOWID"]
 }
 
-/// Clients name their own variables, but they end alike.
+/// Clients name their own variables, but they end alike. An ending must be long enough not to
+/// match a key of some server: `_MESSAGING_TOKEN` alone would.
 priv fn differs_by_session(name: str) -> bool {
-    name.ends_with("_SESSION_ID") || name.ends_with("_SSE_PORT") || name.ends_with("_ENTRYPOINT")
+    for end in ["_SESSION_ID", "_SESSION_IDS", "_REATTACH_SESSION", "_SSE_PORT", "_ENTRYPOINT", "_CODE_MESSAGING_SOCKET", "_CODE_MESSAGING_TOKEN", "_CODE_CHILD_NOTES_DIR", "_CODE_REPORT_FINDINGS"] {
+        if name.ends_with(end) { return true }
+    }
+    false
+}
+
+/// `ignored` holds names, or beginnings of names with a `*` after them.
+priv fn is_ignored(name: str, ignored: Vec<str>) -> bool {
+    for i in ignored {
+        if i == name || (i.ends_with("*") && name.starts_with(i[0..i.len() - 1])) { return true }
+    }
+    false
+}
+
+/// The variables that decide who shares, sorted by name.
+priv fn kept_of(env: Vec<(str, str)>, ignored: Vec<str>) -> Vec<(str, str)> {
+    let kept: Vec<(str, str)> = []
+    for e in env { if !is_ignored(e.0, ignored) && !differs_by_session(e.0) { kept.push((e.0.clone(), e.1.clone())) } }
+    kept.sort()
+    kept
+}
+
+/// The first `bytes` of the hash of `text`, in hex.
+priv fn short_hash(text: [u8], bytes: u64) -> str {
+    let hash = std.hash.blake3(text)
+    let hex = std.bytes.Bytes.new()
+    for i in 0..bytes { hex.push_hex(hash[i].to_u64(), 2, .Lower) }
+    hex.to_str() ?? ""
 }
 
 /// A name for the server these make. Each part has its length in front, so parts cannot run into each other.
-priv fn key_of(command: Vec<str>, folder: str, env: Vec<(str, str)>, ignored: Vec<str>) -> str {
-    let kept: Vec<str> = []
-    for e in env { if !ignored.contains(e.0) && !differs_by_session(e.0) { kept.push("${e.0}=${e.1}") } }
-    kept.sort()
+/// The version is a part too: brokers and shims of different versions need not understand each other.
+priv fn key_of(command: Vec<str>, folder: str, kept: Vec<(str, str)>) -> str {
     let b = std.bytes.Bytes.new()
-    let add = "${command.len()};"
-    b.push_str(add)
+    b.push_str("$VERSION;${command.len()};")
     for c in command { b.push_str("${c.len()}:$c") }
     b.push_str("${folder.len()}:$folder")
-    for k in kept { b.push_str("${k.len()}:$k") }
-    let hash = std.hash.blake3(b.view_of())
-    let hex = std.bytes.Bytes.new()
-    for i in 0..16 { hex.push_hex(hash[i].to_u64(), 2, .Lower) }
-    hex.to_str() ?? ""
+    for e in kept {
+        let pair = "${e.0}=${e.1}"
+        b.push_str("${pair.len()}:$pair")
+    }
+    short_hash(b.view_of(), 16)
+}
+
+priv fn sounds_secret(text: str) -> bool {
+    let low = text.lower()
+    for w in ["token", "key", "secret", "password", "auth", "credential", "bearer"] { if low.contains(w) { return true } }
+    false
+}
+
+/// The command for people to read, on one line and without what looks like a secret.
+priv fn shown(command: Vec<str>) -> str {
+    let words: Vec<str> = []
+    let hide_next = false
+    for c in command {
+        let parts = c.split("=")
+        if hide_next { words.push("***") }
+        else if parts.len() > 1 && sounds_secret(parts[0]) { words.push("${parts[0]}=***") }
+        else if !c.starts_with("-") && (c.contains("@") && c.contains("://") || c.contains(" ") && sounds_secret(c)) { words.push("***") }
+        else { words.push(c.replace("\n", " ")) }
+        hide_next = c.starts_with("-") && parts.len() == 1 && sounds_secret(c)
+    }
+    std.text.join(words, " ")
+}
+
+/// What `status` needs to say why two servers are not one: command, folder, then each variable with a hash of its value.
+priv fn reasons_of(command: Vec<str>, folder: str, kept: Vec<(str, str)>) -> str {
+    let lines: Vec<str> = [shown(command), folder.replace("\n", " ")]
+    for e in kept {
+        let pair = std.bytes.of_str("${e.0}=${e.1}")
+        lines.push("${e.0} ${short_hash(pair.view_of(), 4)}")
+    }
+    std.text.join(lines, "\n")
+}
+
+/// The names in one list of reasons that the other lacks or has with another value.
+priv fn differences(a: Vec<str>, b: Vec<str>) -> Vec<str> {
+    let names: Vec<str> = []
+    for pair in [(a.clone(), b.clone()), (b.clone(), a.clone())] {
+        for i in 2..std.num.max(pair.0.len(), 2) {
+            let name = pair.0[i].split(" ")[0].clone()
+            if !pair.1.contains(pair.0[i]) && !names.contains(name) { names.push(name) }
+        }
+    }
+    names.sort()
+    names
 }
 
 priv fn home() -> str needs { std.sys.Env } {

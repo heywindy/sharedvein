@@ -167,7 +167,39 @@ def others_do_not_share():
     assert d.text("pid") == e.text("pid")
     f = Client(env={"SOME_CLIENT_SESSION_ID": "1"}).hello()
     assert f.text("pid") == a.text("pid")
-    for x in (a, b, c, d, e, f): x.close()
+    many = ("--ignore-env", "HOST_*")
+    g, h, i = (Client(options=many, env=v).hello() for v in ({"HOST_NAME": "1"}, {"HOST_NAME": "2", "HOST_TOKEN": "2"}, {"HOST_NAME": "1", "HOSTS": "3"}))
+    assert g.text("pid") == h.text("pid") != i.text("pid"), "only names that start with HOST_ are left out"
+    for x in (a, b, c, d, e, f, g, h, i): x.close()
+
+
+def failures_are_explained():
+    for command, words in (((sys.executable, FAKE), "no key was given"), (("/no/such/server",), "/no/such/server")):
+        e = dict(os.environ, SHAREDVEIN_HOME=HOME, FAKE_MODE="broken")
+        pipe, held = os.pipe()  # an open stdin, as a waiting session has
+        p = subprocess.run([BIN, "--", *command], stdin=pipe, capture_output=True, text=True, env=e, timeout=15)
+        os.close(pipe), os.close(held)
+        assert p.returncode == 1 and words in p.stderr and ".log" in p.stderr, (p.returncode, p.stderr)
+        assert not [f for f in os.listdir(HOME) if f.endswith(".sock") and f[:32] in p.stderr], "a socket is left"
+
+
+def stubborn_server():
+    a = Client(linger="0", env={"FAKE_MODE": "stubborn"}).hello()
+    pid = a.text("pid")
+    a.close()
+    assert gone_within(pid, 7), "a server that ignores the end of stdin and SIGTERM still runs"
+
+
+def status_says_why():
+    a = Client(env={"HOST_KIND": "s3cret-1"}).hello()
+    b = Client(env={"HOST_KIND": "s3cret-2"}).hello()
+    c = Client(env={"HOST_KIND": "s3cret-2"}).hello()
+    def status(): return subprocess.run([BIN, "status"], capture_output=True, text=True, env=dict(os.environ, SHAREDVEIN_HOME=HOME)).stdout
+    out = status()
+    for want in (f"sessions 1, server {a.text('pid')},", f"sessions 2, server {b.text('pid')},", "fake_server.py", "these differ: HOST_KIND\n"):
+        assert want in out, (want, out)
+    assert "s3cret" not in out
+    for x in (a, b, c): x.close()
 
 
 def churn():
@@ -195,7 +227,7 @@ def churn():
 
 failed = 0
 only = sys.argv[2:]
-for t in (together_one_server, answers_stay_apart, progress_goes_home, news_goes_to_all, killed_client, big_message, eof_waits_for_answer, server_dies, server_dies_slowly, idle_exit, others_do_not_share, churn):
+for t in (together_one_server, answers_stay_apart, progress_goes_home, news_goes_to_all, killed_client, big_message, eof_waits_for_answer, server_dies, server_dies_slowly, idle_exit, others_do_not_share, failures_are_explained, stubborn_server, status_says_why, churn):
     if only and t.__name__ not in only: continue
     s = time.time()
     try:
@@ -207,7 +239,8 @@ for t in (together_one_server, answers_stay_apart, progress_goes_home, news_goes
 time.sleep(1.5)
 for f in os.listdir(HOME):
     if f.endswith(".log") and os.path.getsize(os.path.join(HOME, f)): print(f, open(os.path.join(HOME, f)).read()[:600])
-left = [f for f in os.listdir(HOME) if f.endswith(".info")]
-print("left running:", left)
+left = [f for f in os.listdir(HOME) if not f.startswith(".lock-") and not f.endswith(".log")]
+print("left behind:", left)
+failed += len(left)
 shutil.rmtree(HOME)
 sys.exit(failed > 0)

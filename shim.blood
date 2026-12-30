@@ -8,16 +8,17 @@ priv fn connect(path: str) -> Option<std.os.Fd> needs { std.sys.Unix } {
 /// A connection to the one broker for `plan`.
 priv fn reach(plan: Plan) -> std.os.Fd needs { std.sys.Host } fails { std.sys.IoError } {
     let path = socket_of(plan.dir, plan.key)
-    let lock = std.sys.Fs.lock_path("${plan.dir}/${plan.key}.lock")?
+    let lock = std.sys.Fs.lock_path(lock_of(plan))?
     defer lock.release()
     if connect(path) is .Some(fd) { return fd }
+    std.sys.Fs.write_atomic("${plan.dir}/${plan.key}.why", plan.reasons)?
     let cmd = std.sys.command(std.sys.Process.self_path()?)
     for a in ["--broker", plan.dir.clone(), plan.key.clone(), "${plan.linger_ns}"] { std.sys.arg(mut cmd, a) }
     for a in plan.command { std.sys.arg(mut cmd, a) }
     let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions {
         stdin: .Null,
         stdout: .Null,
-        stderr: .File { path: "${plan.dir}/${plan.key}.log", append: false },
+        stderr: .File { path: log_of(plan), append: false },
         own_group: false,
         reset_sigpipe: true,
         detached: true,
@@ -36,7 +37,19 @@ priv fn reach(plan: Plan) -> std.os.Fd needs { std.sys.Host } fails { std.sys.Io
         tries += 1
     }
     child.abort()
+    forget(plan)
     fail std.sys.io(.NotFound, plan.command[0])
+}
+
+/// Tells the session why its server is gone, with the end of the log.
+priv fn explain(plan: Plan) needs { std.sys.Fs, std.sys.Stdio } {
+    let path = log_of(plan)
+    let text = std.sys.Fs.read_text(path) ?? ""
+    let lines = text.trim().split("\n")
+    std.sys.Stdio.eprintln("sharedvein: the server ended: ${shown(plan.command)}")
+    let from = if lines.len() > 10 { lines.len() - 10 } else { 0 }
+    for i in from..lines.len() { if lines[i].len() > 0 { std.sys.Stdio.eprintln("  ${lines[i]}") } }
+    std.sys.Stdio.eprintln("sharedvein: all it wrote is in $path")
 }
 
 /// Returns 0 when the session ended first, and 1 when the server did.
@@ -70,6 +83,10 @@ priv fn carry(plan: Plan) -> u8 needs { std.sys.Host, std.os.Libc } fails { std.
                 std.sys.Net.send(sock, buf.view_of()) catch { std.sys.IoError { .. } => { ended = true } }
             }
         }
-        if ended { return if asked_to_end { 0 } else { 1 } }
+        if ended {
+            if asked_to_end { return 0 }
+            explain(plan)
+            return 1
+        }
     }
 }

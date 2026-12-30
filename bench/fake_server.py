@@ -1,5 +1,12 @@
 """A small MCP server for the end-to-end tests. Each tool shows one thing that sharing could break."""
-import json, os, sys, threading, time
+import json, os, signal, sys, threading, time
+
+MODE = os.environ.get("FAKE_MODE")
+if MODE == "broken":
+    print("no key was given", file=sys.stderr)
+    sys.exit(1)
+if MODE == "stubborn":
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
 
 lock = threading.Lock()
 cancelled = []
@@ -52,3 +59,6 @@ for line in sys.stdin:
         threading.Thread(target=call, args=(m["id"], m["params"]), daemon=True).start()
     elif k == "ping":
         send({"jsonrpc": "2.0", "id": m["id"], "result": {}})
+
+while MODE == "stubborn":
+    time.sleep(1)

@@ -9,15 +9,17 @@ sharedvein: one MCP server for all your sessions
   sharedvein status                           the servers that run now
 
   --any-folder        also share between sessions in different folders
-  --ignore-env NAME   also share between sessions where NAME differs; may be given more than once
+  --ignore-env NAME   also share between sessions where NAME differs; may be given more than once,
+                      and NAME* means every name that starts so
   --linger SECONDS    keep the server this long after its last session (60)
 
 Sessions share a server when command, folder and environment are the same.
 Do not share servers that keep state for one session, such as a browser.
 """
 
+/// Lists the servers that run, and why those with the same command are not one.
 priv fn status(dir: str) -> u8 needs { std.sys.Host } {
-    let n: u64 = 0
+    let all: Vec<Vec<str>> = []
     for f in std.sys.Fs.list(dir) ?? [] {
         if !f.name.ends_with(".info") { continue }
         let text = std.sys.Fs.read_text("$dir/${f.name}") ?? ""
@@ -25,10 +27,23 @@ priv fn status(dir: str) -> u8 needs { std.sys.Host } {
         if parts.len() < 3 { continue }
         let alive = try { std.sys.Process.kill(std.num.parse_u64(parts[0])?, 0)?; true } catch { std.Malformed { .. } | std.Overflow | std.os.Errno { .. } => false }
         if !alive { continue }
-        say("broker ${parts[0]}  server ${parts[1]}  ${parts[2]}")
-        n += 1
+        let why = std.sys.Fs.read_text("$dir/${f.name.replace(".info", ".why")}") ?? ""
+        let reasons = why.split("\n")
+        if reasons.len() < 2 { continue }
+        let place = if reasons[1].len() == 0 { "any folder" } else { reasons[1].clone() }
+        say("${reasons[0]}\n  sessions ${parts[2]}, server ${parts[1]}, broker ${parts[0]}, in $place")
+        for i in 0..all.len() {
+            if all[i][0] != reasons[0] { continue }
+            let names: Vec<str> = []
+            if all[i][1] != reasons[1] { names.push("the folder") }
+            for n in differences(all[i], reasons) { names.push(n.clone()) }
+            // The arguments may differ in a part that is not shown.
+            if names.len() == 0 { names.push("a hidden argument") }
+            say("  not shared with server ${i + 1} of this list, because these differ: ${std.text.join(names, ", ")}")
+        }
+        all.push(reasons)
     }
-    if n == 0 { say("nothing is shared now") }
+    if all.len() == 0 { say("nothing is shared now") }
     0
 }
 
@@ -86,8 +101,10 @@ pub fn main() -> u8 {
                 }
             }
             let folder = if any_folder { "" } else { std.sys.Fs.resolve(".")? }
-            let key = key_of(command, folder, std.sys.Env.vars(), ignored)
-            carry(Plan { dir: dir.clone(), key, linger_ns: linger * 1000000000, command })?
+            let kept = kept_of(std.sys.Env.vars(), ignored)
+            let key = key_of(command, folder, kept)
+            let reasons = reasons_of(command, folder, kept)
+            carry(Plan { dir: dir.clone(), key, linger_ns: linger * 1000000000, command, reasons })?
         } catch {
             std.sys.IoError { kind, path } => complain("${kind.message()}: $path (see $dir)"),
             std.os.Errno { code } => complain("error $code"),

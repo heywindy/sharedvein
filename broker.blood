@@ -31,9 +31,17 @@ pub struct Plan {
     pub key: str,
     pub linger_ns: u64,
     pub command: Vec<str>,
+    /// See `reasons_of`. Only a shim has them.
+    pub reasons: str = "",
 }
 
 priv fn socket_of(dir: str, key: str) -> str { "$dir/$key.sock" }
+
+/// Sixteen locks for all servers. A lock file cannot be removed safely, so there must not be one for each key.
+priv fn lock_of(plan: Plan) -> str { "${plan.dir}/lock-${plan.key[0..1]}" }
+
+/// What the server and the broker wrote to stderr.
+priv fn log_of(plan: Plan) -> str { "${plan.dir}/${plan.key}.log" }
 
 /// Reads what is there. Level-triggered: the queue tells again when more is left.
 priv fn Peer.fill(mut p: Peer) needs { std.sys.Net } {
@@ -178,14 +186,37 @@ priv fn nonblocking(fd: i32) needs { std.sys.Net } fails { std.sys.IoError } {
 priv fn forget(plan: Plan) needs { std.sys.Fs } {
     std.sys.Fs.remove(socket_of(plan.dir, plan.key)) ?? ()
     std.sys.Fs.remove("${plan.dir}/${plan.key}.info") ?? ()
+    std.sys.Fs.remove("${plan.dir}/${plan.key}.why") ?? ()
 }
 
 priv fn vacate(plan: Plan) needs { std.sys.Fs, std.sys.Stdio } {
     try {
-        let lock = std.sys.Fs.lock_path("${plan.dir}/${plan.key}.lock")?
+        let lock = std.sys.Fs.lock_path(lock_of(plan))?
         forget(plan)
         lock.release()
     } catch { std.sys.IoError { kind, path } => std.sys.Stdio.eprintln("sharedvein: ${kind.message()}: $path") }
+}
+
+/// For `status`: who runs, and for how many sessions.
+priv fn tell(plan: Plan, server: i32, sessions: u64) needs { std.sys.Host } fails { std.sys.IoError } {
+    std.sys.Fs.write_atomic("${plan.dir}/${plan.key}.info", "${std.sys.Process.pid()} $server $sessions\n")?
+}
+
+/// Waits up to two seconds for the server, and with `all` for every process it started. By the clock: short sleeps last longer on a busy computer.
+priv fn ends_soon(pid: i32, all: bool) -> bool needs { std.sys.Clock, std.sys.ProcSys } {
+    let since = std.sys.Clock.now()
+    while !exited(pid) || (all && std.sys.ProcSys.kill(-pid, 0) == 0) {
+        if std.sys.Clock.now() - since >= 2000000000 { return false }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    true
+}
+
+/// Ends the server and all it started: closing its stdin was the hint, then it is told, then it is killed.
+priv fn end(pid: i32) needs { std.sys.Clock, std.sys.ProcSys } {
+    let _ = ends_soon(pid, false)
+    let _ = std.sys.ProcSys.kill(-pid, 15)
+    if !ends_soon(pid, true) { let _ = std.sys.ProcSys.kill(-pid, 9) }
 }
 
 /// Runs until the server ends, or until nobody has used it for `linger_ns`.
@@ -202,9 +233,15 @@ priv fn serve(plan: Plan) needs { std.sys.Host, std.sys.ProcSys } fails { std.sy
     let ours_raw = std.os.into_raw(move ours)
     let theirs_raw = std.os.into_raw(move theirs)
     nonblocking(ours_raw)?
-    let pid = start(plan.command, theirs_raw)?
+    let pid = try { start(plan.command, theirs_raw)? } catch {
+        std.os.Errno { code } => {
+            vacate(plan)
+            fail std.os.Errno { code }
+        },
+    }
     std.sys.Net.close_quiet(move std.os.from_raw(theirs_raw))
-    std.sys.Fs.write_atomic("${plan.dir}/${plan.key}.info", "${std.sys.Process.pid()} $pid ${plan.command[0]}\n")?
+    tell(plan, pid, 0)?
+    let told: u64 = 0
 
     let server = Peer.new(SERVER, ours_raw)
     let clients: Vec<Peer> = []
@@ -255,13 +292,19 @@ priv fn serve(plan: Plan) needs { std.sys.Host, std.sys.ProcSys } fails { std.sy
         if before > 0 && clients.len() == 0 { alone_since = std.sys.Clock.now() }
         deliver(last, mut server, mut clients)
         server.flush(mut poll)
+        if clients.len() != told && !server.dead {
+            told = clients.len()
+            tell(plan, pid, told) ?? ()
+        }
 
         if clients.len() == 0 && std.sys.Clock.now() - alone_since >= plan.linger_ns {
             // A shim connects while it holds this lock, so nobody can arrive between the last look and the end.
-            if std.sys.Fs.try_lock_path("${plan.dir}/${plan.key}.lock")? is .Some(lock) {
+            if std.sys.Fs.try_lock_path(lock_of(plan))? is .Some(lock) {
                 accept_all(listener, mut poll, mut clients, mut next)
                 if clients.len() == 0 {
                     forget(plan)
+                    // After a crash the log stays, because it says why.
+                    std.sys.Fs.remove(log_of(plan)) ?? ()
                     lock.release()
                     break
                 }
@@ -277,13 +320,7 @@ priv fn serve(plan: Plan) needs { std.sys.Host, std.sys.ProcSys } fails { std.sy
     std.sys.Net.close_quiet(move std.os.from_raw(listener))
     for c in clients { std.sys.Net.close_quiet(move std.os.from_raw(c.fd)) }
     std.sys.Net.close_quiet(move std.os.from_raw(server.fd))
-    // Its stdin is closed now. Those that do not take the hint within two seconds are told.
-    let tries: u64 = 0
-    while !exited(pid) && tries < 200 {
-        std.sys.Clock.sleep(std.time.millis(10))
-        tries += 1
-    }
-    let _ = std.sys.ProcSys.kill(-pid, 15)
+    end(pid)
 }
 
 priv fn is_goodbye(line: [u8]) -> bool {
