@@ -10,14 +10,17 @@ concurrency:
   cancel-in-progress: true
 jobs:
   check:
+    name: check (${{ matrix.system }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-26
+          - system: macos
+            runner: macos-26
             archive: macos-arm64
             sha256: cc95dee3f8a31e936fe7514a99278d6b0498cbb72079a117b37cb08515e1ce2a
-          - runner: ubuntu-24.04
+          - system: linux
+            runner: ubuntu-24.04
             archive: linux-x86_64
             sha256: cf8ed8424b7a6bf28425c3464ba9f4d4c005bd0a3c424a14df612ece0e28878a
     runs-on: ${{ matrix.runner }}

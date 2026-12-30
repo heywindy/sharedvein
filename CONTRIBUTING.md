@@ -8,12 +8,27 @@
 |---|---|---|
 | `wire.blood` | find and replace fields in one JSON-RPC line | no |
 | `router.blood` | decide where each line goes | no |
-| `place.blood` | decide which sessions share a server | reads the environment, in `home` only |
+| `sharing.blood` | decide which sessions share a server | reads the environment, in `home` only |
 | `broker.blood` | own the server and all sockets | yes |
 | `shim.blood` | carry bytes for one session | yes |
 | `main.blood` | read arguments, print, choose exit codes | yes |
 
 A new rule about messages belongs in `router.blood`, where a test can show it with a few lines of text. The compiler enforces the split: a function without `needs` cannot reach a socket or a file.
+
+## Words
+
+One word for one thing, in code, comments, messages and issues.
+
+| Word | Means | Not |
+|---|---|---|
+| **session** | one run of a program that uses MCP servers | |
+| **server** | the real MCP server, started once | backend, child |
+| **shim** | the small process a session starts in place of the server | proxy, client |
+| **broker** | the process that owns one server and answers its shims | daemon, hub |
+| **client** | one shim, as the broker and the router see it | session |
+| **peer** | the server or a client, as a socket of the broker | connection |
+| **line** | one JSON-RPC message | packet |
+| **greeting** | the `initialize` request and its answer | handshake |
 
 ## Rules
 
@@ -25,6 +40,15 @@ A new rule about messages belongs in `router.blood`, where a test can show it wi
 - **Text from a client or a server is untrusted.** It may fail to parse, but it must not crash the broker, because every session would lose its server. The tests with a `seed` check this with random damage; run more with `blood test -k damaged --seeds 0:20000`.
 - **Comments say why**, or what the signature cannot: a unit, an order, who closes it.
 - **Measure before you optimise,** and put losing numbers in the README too.
+
+## Branches and releases
+
+- `main` is the only branch that stays. It always passes the checks, and nobody pushes to it directly.
+- One short branch for one change, named after the change in a few words: `clearer-names`, `fix/late-client`, `docs/install`.
+- One pull request for one change. Its title is a plain sentence that says what is different afterwards, because it becomes the commit on `main`: "Keep a new session when the old server crashes".
+- Pull requests are squashed, and the branch is deleted. Both `check (macos)` and `check (linux)` must pass first.
+- A release is a tag `vX.Y.Z` on a commit of `main`, with the same version in `package.blood` and `main.blood`. A published tag never moves; a mistake gets a new version.
+- There is no `dev` branch and no release branch. We add one when an old version needs fixes while `main` moves on.
 
 ## Blood
 

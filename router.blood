@@ -41,13 +41,13 @@ pub fn Router.open_requests(r: Router, client: u64) -> u64 {
     n
 }
 
-priv fn plain(line: [u8]) -> std.bytes.Bytes {
+priv fn copy_of(line: [u8]) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.with_capacity(line.len)
     b.push_bytes(line)
     b
 }
 
-priv fn words(text: str) -> std.bytes.Bytes {
+priv fn bytes_of(text: str) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.with_capacity(text.len())
     b.push_str(text)
     b
@@ -57,13 +57,13 @@ priv fn greet(greeting: str, id: str) -> std.bytes.Bytes {
     try {
         let h = read_head(greeting)?
         swap(greeting, h.id, id, Cut {}, "")
-    } catch { std.json.Bad { .. } => words(greeting) }
+    } catch { std.json.Bad { .. } => bytes_of(greeting) }
 }
 
 pub fn Router.from_client(mut r: Router, client: u64, line: [u8], mut out: Vec<Out>) {
     let head = try { read_head(line)? } catch {
         std.json.Bad { .. } => {
-            out.push(.ToClient { client, line: words(NOT_A_MESSAGE) })
+            out.push(.ToClient { client, line: bytes_of(NOT_A_MESSAGE) })
             return
         }
     }
@@ -108,7 +108,7 @@ pub fn Router.from_client(mut r: Router, client: u64, line: [u8], mut out: Vec<O
         if hit is .Some(n) { out.push(.ToServer { line: swap(line, head.cancels, "$n", Cut {}, "") }) }
         return
     }
-    out.push(.ToServer { line: plain(line) })
+    out.push(.ToServer { line: copy_of(line) })
 }
 
 pub fn Router.from_server(mut r: Router, line: [u8], mut out: Vec<Out>) {
@@ -130,7 +130,7 @@ pub fn Router.from_server(mut r: Router, line: [u8], mut out: Vec<Out>) {
     if head.id.found() {
         let id = text_of(line, head.id)
         let answer = if head.method == "ping" { NOTHING } else { CANNOT_ASK }
-        out.push(.ToServer { line: words("{\"jsonrpc\":\"2.0\",\"id\":$id,$answer}") })
+        out.push(.ToServer { line: bytes_of("{\"jsonrpc\":\"2.0\",\"id\":$id,$answer}") })
         return
     }
     if head.method == "notifications/progress" {
@@ -140,11 +140,11 @@ pub fn Router.from_server(mut r: Router, line: [u8], mut out: Vec<Out>) {
         }
         return
     }
-    out.push(.ToAll { line: plain(line) })
+    out.push(.ToAll { line: copy_of(line) })
 }
 
 /// Forgets a client that is gone, and tells the server to stop working for it.
-pub fn Router.gone(mut r: Router, client: u64, mut out: Vec<Out>) {
+pub fn Router.drop_client(mut r: Router, client: u64, mut out: Vec<Out>) {
     r.waiting.retain { w => w.client != client }
     let left: Vec<u64> = []
     for n in r.asked.keys_view() {
@@ -152,6 +152,6 @@ pub fn Router.gone(mut r: Router, client: u64, mut out: Vec<Out>) {
     }
     for n in left {
         let _ = r.asked.remove(n)
-        out.push(.ToServer { line: words("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":$n,\"reason\":\"client closed\"}}") })
+        out.push(.ToServer { line: bytes_of("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":$n,\"reason\":\"client closed\"}}") })
     }
 }
