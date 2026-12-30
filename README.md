@@ -59,7 +59,7 @@ Each session runs a small process that passes bytes to a Unix socket (mode 0600,
 
 ## Build
 
-Needs Blood 0.0.27. Tested on macOS on Apple silicon only.
+Needs Blood 0.0.27. CI tests it on macOS (Apple silicon) and Linux (x86-64); the numbers above are from macOS.
 
 ```sh
 tools/check.sh
