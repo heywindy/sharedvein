@@ -47,7 +47,7 @@ One word for one thing, in code, comments, messages and issues.
 - One short branch for one change, named after the change in a few words: `clearer-names`, `fix/late-client`, `docs/install`.
 - One pull request for one change. Its title is a plain sentence that says what is different afterwards, because it becomes the commit on `main`: "Keep a new session when the old server crashes".
 - Pull requests are squashed, and the branch is deleted. Both `check (macos)` and `check (linux)` must pass first.
-- A release is a tag `vX.Y.Z` on a commit of `main`, with the same version in `package.blood` and `main.blood`. A published tag never moves; a mistake gets a new version.
+- A release is a tag `vX.Y.Z` on a commit of `main`, with the same version in `package.blood` and `main.blood`. A published tag never moves; a mistake gets a new version. Write the version's part of `CHANGELOG.md` first: pushing the tag runs the checks, builds both binaries and publishes them with that text.
 - There is no `dev` branch and no release branch. We add one when an old version needs fixes while `main` moves on.
 
 ## Blood
