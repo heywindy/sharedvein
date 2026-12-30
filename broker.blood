@@ -33,7 +33,7 @@ pub struct Plan {
     pub command: Vec<str>,
 }
 
-pub fn socket_of(dir: str, key: str) -> str { "$dir/$key.sock" }
+priv fn socket_of(dir: str, key: str) -> str { "$dir/$key.sock" }
 
 /// Reads what is there. Level-triggered: the queue tells again when more is left.
 priv fn Line.fill(mut l: Line) needs { std.sys.Net } {
@@ -75,7 +75,7 @@ priv fn Line.flush(mut l: Line, mut poll: std.sys.Poller) needs { std.sys.Net, s
         l.writing = more
         let want = std.sys.Interest.of(.Readable)
         if more { want = want.with(.Writable) }
-        std.sys.Poll.modify(mut poll, l.fd, std.sys.Token { raw: l.token }, want) catch { _ => { l.dead = true } }
+        std.sys.Poll.modify(mut poll, l.fd, std.sys.Token { raw: l.token }, want) catch { std.sys.IoError { .. } => { l.dead = true } }
     }
 }
 
@@ -135,13 +135,19 @@ priv fn exited(pid: i32) -> bool needs { std.sys.ProcSys } {
     (std.sys.ProcSys.wait(pid, mut status, 1) ?? pid) != 0
 }
 
-priv fn accept_all(listener: i32, mut poll: std.sys.Poller, mut clients: Vec<Line>, mut next: u64) needs { std.sys.Unix, std.sys.Net, std.sys.Poll } {
+priv fn accept_all(listener: i32, mut poll: std.sys.Poller, mut clients: Vec<Line>, mut next: u64) needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock } {
     while true {
         let l = std.os.from_raw(listener)
         let got: Option<i32> = try {
             let f = std.sys.Unix.accept(l)?
             .Some(std.os.into_raw(move f))
-        } catch { _ => .None }
+        } catch {
+            std.sys.IoError { kind, path: _ } => {
+                // Out of descriptors, say: the queue would tell again at once, so let some close first.
+                if !(kind is .WouldBlock) { std.sys.Clock.sleep(std.time.millis(10)) }
+                .None
+            },
+        }
         let _ = std.os.into_raw(move l)
         let fd = if got is .Some(fd) { fd } else { return }
         let f = std.os.from_raw(fd)
@@ -149,7 +155,7 @@ priv fn accept_all(listener: i32, mut poll: std.sys.Poller, mut clients: Vec<Lin
             std.sys.Net.set_nonblocking(f, true)?
             std.sys.Poll.register(mut poll, fd, std.sys.Token { raw: next }, std.sys.Interest.of(.Readable))?
             true
-        } catch { _ => false }
+        } catch { std.sys.IoError { .. } => false }
         if ok {
             let _ = std.os.into_raw(move f)
             clients.push(Line.new(next, fd))
@@ -169,7 +175,7 @@ priv fn nonblocking(fd: i32) needs { std.sys.Net } fails { std.sys.IoError } {
 }
 
 /// Runs until the server ends, or until nobody has used it for `linger_ns`.
-pub fn serve(plan: Plan) needs { std.sys.Host, std.sys.ProcSys } fails { std.sys.IoError, std.os.Errno } {
+priv fn serve(plan: Plan) needs { std.sys.Host, std.sys.ProcSys } fails { std.sys.IoError, std.os.Errno } {
     std.sys.Process.ignore_sigpipe()
     let path = socket_of(plan.dir, plan.key)
     // The shim that started us holds the lock, so what is at `path` belongs to nobody.
@@ -264,5 +270,5 @@ pub fn serve(plan: Plan) needs { std.sys.Host, std.sys.ProcSys } fails { std.sys
 }
 
 priv fn is_goodbye(line: [u8]) -> bool {
-    line.len == GOODBYE.len() && (try { std.bytes.to_str(line)? } catch { std.Malformed { .. } => "" }) == GOODBYE
+    std.bytes.eq(line, GOODBYE)
 }

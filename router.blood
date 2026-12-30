@@ -13,18 +13,24 @@ pub enum Out {
 
 priv struct Waiting { client: u64, id: str }
 
+/// How far the server's one `initialize` is.
+priv enum Greeting { Unasked, Asked, Known { answer: str } }
+
+const NOT_A_MESSAGE: str = "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"sharedvein: not one JSON-RPC object\"}}"
+const NOTHING: str = "\"result\":{}"
+const CANNOT_ASK: str = "\"error\":{\"code\":-32601,\"message\":\"sharedvein: a shared server cannot ask its clients\"}"
+
 /// The server is started and greeted once. Later clients get the greeting it gave the first one.
 pub struct Router {
     priv asked: Map<u64, Asked>,
     priv next: u64 = 1,
-    priv greeting: Option<str>,
-    priv greeting_asked: bool = false,
+    priv greeting: Greeting,
     priv waiting: Vec<Waiting>,
     priv ready: bool = false,
 }
 
 pub fn Router.new() -> Router {
-    Router { asked: Map.new(), greeting: .None, waiting: [] }
+    Router { asked: Map.new(), greeting: .Unasked, waiting: [] }
 }
 
 /// Requests of `client` that have no answer yet.
@@ -51,13 +57,13 @@ priv fn greet(greeting: str, id: str) -> std.bytes.Bytes {
     try {
         let h = read_head(greeting)?
         swap(greeting, h.id, id, Cut {}, "")
-    } catch { _ => words(greeting) }
+    } catch { std.json.Bad { .. } => words(greeting) }
 }
 
 pub fn Router.from_client(mut r: Router, client: u64, line: [u8], mut out: Vec<Out>) {
     let head = try { read_head(line)? } catch {
-        _ => {
-            out.push(.ToClient { client, line: words("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"sharedvein: not one JSON-RPC object\"}}") })
+        std.json.Bad { .. } => {
+            out.push(.ToClient { client, line: words(NOT_A_MESSAGE) })
             return
         }
     }
@@ -67,15 +73,17 @@ pub fn Router.from_client(mut r: Router, client: u64, line: [u8], mut out: Vec<O
         let id = text_of(line, head.id)
         let opens = head.method == "initialize"
         if opens {
-            if r.greeting is .Some(g) {
-                out.push(.ToClient { client, line: greet(g, id) })
-                return
+            match r.greeting {
+                .Known { answer } => {
+                    out.push(.ToClient { client, line: greet(answer, id) })
+                    return
+                },
+                .Asked => {
+                    r.waiting.push(Waiting { client, id })
+                    return
+                },
+                .Unasked => { r.greeting = .Asked },
             }
-            if r.greeting_asked {
-                r.waiting.push(Waiting { client, id })
-                return
-            }
-            r.greeting_asked = true
         }
         let n = r.next
         r.next += 1
@@ -105,7 +113,7 @@ pub fn Router.from_client(mut r: Router, client: u64, line: [u8], mut out: Vec<O
 
 pub fn Router.from_server(mut r: Router, line: [u8], mut out: Vec<Out>) {
     // Servers that print to stdout by mistake: a client would not understand it either.
-    let head = try { read_head(line)? } catch { _ => return }
+    let head = try { read_head(line)? } catch { std.json.Bad { .. } => return }
     if head.method == "" {
         let n = if number_of(line, head.id) is .Some(n) { n } else { return }
         let a = if r.asked.remove(n) is .Some(a) { a } else { return }
@@ -114,14 +122,14 @@ pub fn Router.from_server(mut r: Router, line: [u8], mut out: Vec<Out>) {
             let text = std.bytes.to_str(line) ?? ""
             for w in r.waiting { out.push(.ToClient { client: w.client, line: greet(text, w.id) }) }
             r.waiting.clear()
-            let good = try { std.json.Cursor.new(line).get_field("result")? is .Some(_) } catch { _ => false }
-            if good { r.greeting = .Some(text) } else { r.greeting_asked = false }
+            let good = try { std.json.Cursor.new(line).get_field("result")? is .Some(_) } catch { std.json.Bad { .. } => false }
+            r.greeting = if good { .Known { answer: text } } else { .Unasked }
         }
         return
     }
     if head.id.found() {
         let id = text_of(line, head.id)
-        let answer = if head.method == "ping" { "\"result\":{}" } else { "\"error\":{\"code\":-32601,\"message\":\"sharedvein: a shared server cannot ask its clients\"}" }
+        let answer = if head.method == "ping" { NOTHING } else { CANNOT_ASK }
         out.push(.ToServer { line: words("{\"jsonrpc\":\"2.0\",\"id\":$id,$answer}") })
         return
     }

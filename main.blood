@@ -23,7 +23,7 @@ priv fn status(dir: str) -> u8 needs { std.sys.Host } {
         let text = std.sys.Fs.read_text("$dir/${f.name}") ?? ""
         let parts = text.trim().split(" ")
         if parts.len() < 3 { continue }
-        let alive = try { std.sys.Process.kill(std.num.parse_u64(parts[0])?, 0)?; true } catch { _ => false }
+        let alive = try { std.sys.Process.kill(std.num.parse_u64(parts[0])?, 0)?; true } catch { std.Malformed { .. } | std.Overflow | std.os.Errno { .. } => false }
         if !alive { continue }
         say("broker ${parts[0]}  server ${parts[1]}  ${parts[2]}")
         n += 1
@@ -63,7 +63,7 @@ pub fn main() -> u8 {
             else if args[i] == "--ignore-env" && i + 1 < args.len() { i += 1; ignored.push(args[i].clone()) }
             else if args[i] == "--linger" && i + 1 < args.len() {
                 i += 1
-                linger = try { std.num.parse_u64(args[i])? } catch { _ => return complain("--linger takes seconds") }
+                linger = try { std.num.parse_u64(args[i])? } catch { std.Malformed { .. } | std.Overflow => return complain("--linger takes seconds") }
                 if linger > 86400 { return complain("--linger takes at most 86400 seconds") }
             } else {
                 std.sys.Stdio.eprintln(HELP)
@@ -80,7 +80,10 @@ pub fn main() -> u8 {
         try {
             if !std.sys.Fs.exists(dir)? {
                 std.sys.Fs.make_dir_all(std.path.parent(dir) ?? "/")?
-                std.sys.Fs.create_dir_mode(dir, 448) catch { std.sys.IoError { kind: .Exists, path: _ } => (), _ => ? }
+                std.sys.Fs.create_dir_mode(dir, 448) catch {
+                    // Another session may have made it just now.
+                    std.sys.IoError { kind, path } => if !(kind is .Exists) { fail std.sys.IoError { kind, path } },
+                }
             }
             let folder = if any_folder { "" } else { std.sys.Fs.resolve(".")? }
             let key = key_of(command, folder, std.sys.Env.vars(), ignored)

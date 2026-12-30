@@ -32,7 +32,7 @@ test "text that only looks like a field is left alone" {
 
 test "broken lines fail" {
     for bad in ["", "{", "{\"id\":}", "nope"] {
-        let ok = try { let _ = read_head(bad)?; true } catch { _ => false }
+        let ok = try { let _ = read_head(bad)?; true } catch { std.json.Bad { .. } => false }
         assert !ok
     }
 }
@@ -40,5 +40,18 @@ test "broken lines fail" {
 test "only plain numbers are ours" {
     for t in ["\"5\"", "-5", "5.0", "null"] {
         assert number_of(t, Cut { from: 0, to: t.len() }) is .None
+    }
+}
+
+test "a damaged line is refused or read, but never a crash" (seed: u64, mut t: std.Tape) {
+    let line = std.bytes.of_str("{\"id\": 12 ,\"method\":\"a\\u0041\",\"params\":{\"_meta\":{\"progressToken\":\"p\"},\"requestId\":3,\"capabilities\":{}}}")
+    assert read_head(line)?.id.found()
+    for _ in 0..(1 + t.pick(3)) { line[t.pick(line.len())] = t.pick(256).to_u8() }
+    let ok = try { read_head(line)?; true } catch { std.json.Bad { .. } => false }
+    if ok {
+        let h = read_head(line)?
+        for c in [h.id, h.token, h.progress, h.cancels, h.capabilities] { assert c.from <= c.to && c.to <= line.len() }
+        let same = swap(line, h.id, text_of(line, h.id), h.token, text_of(line, h.token))
+        assert std.bytes.eq(same.view_of(), line)
     }
 }

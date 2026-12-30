@@ -2,7 +2,7 @@
 namespace sharedvein
 
 priv fn connect(path: str) -> Option<std.os.Fd> needs { std.sys.Unix } {
-    try { .Some(std.sys.Unix.connect(path)?) } catch { _ => .None }
+    try { .Some(std.sys.Unix.connect(path)?) } catch { std.sys.IoError { .. } => .None }
 }
 
 /// A connection to the one broker for `plan`.
@@ -40,7 +40,7 @@ priv fn reach(plan: Plan) -> std.os.Fd needs { std.sys.Host } fails { std.sys.Io
 }
 
 /// Returns 0 when the session ended first, and 1 when the server did.
-pub fn carry(plan: Plan) -> u8 needs { std.sys.Host, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+priv fn carry(plan: Plan) -> u8 needs { std.sys.Host, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
     std.sys.Process.ignore_sigpipe()
     let sock = reach(plan)?
     defer std.sys.Net.close_quiet(move sock)
@@ -67,7 +67,7 @@ pub fn carry(plan: Plan) -> u8 needs { std.sys.Host, std.os.Libc } fails { std.s
                     std.sys.Poll.deregister(mut poll, 0) ?? ()
                     buf.push_str("\n$GOODBYE\n")
                 }
-                std.sys.Net.send(sock, buf.view_of()) catch { _ => { ended = true } }
+                std.sys.Net.send(sock, buf.view_of()) catch { std.sys.IoError { .. } => { ended = true } }
             }
         }
         if ended { return if asked_to_end { 0 } else { 1 } }
