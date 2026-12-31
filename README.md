@@ -6,6 +6,7 @@
 [![release](https://img.shields.io/github/v/release/heywindy/sharedvein?color=ec4647)](https://github.com/heywindy/sharedvein/releases/latest)
 [![written in Blood](https://img.shields.io/badge/written_in-Blood-ec4647)](https://blood-lang.org)
 [![license](https://img.shields.io/github/license/heywindy/sharedvein?color=666666)](LICENSE)
+[![BloodPkg](https://bloodpkg.org/badge/windyboy03/sharedvein.svg)](https://bloodpkg.org/pkg/windyboy03/sharedvein/)
 
 [Install](#install) · [Use](#use) · [What may be shared](#what-may-be-shared) · [Results](#results) · [How it works](#how-it-works)
 
